@@ -1,0 +1,22 @@
+name: PyPI
+# Puts the newest GitHub release on PyPI: Actions > PyPI > Run workflow.
+# Needs no password: on pypi.org, add a "trusted publisher" for this repository, workflow pypi.yml, environment pypi.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pypi:
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/microblood/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Get the files of the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern "*.whl" --pattern "microblood-*.tar.gz" --dir dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

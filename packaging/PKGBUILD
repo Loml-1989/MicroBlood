@@ -1,0 +1,36 @@
+# Maintainer: Loml-1989 <https://github.com/Loml-1989>
+# packaging/build.sh fills in the version and the checksum.
+pkgname=microblood
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Live coding in Blood for the Raspberry Pi Pico and XIAO RP2040"
+arch=(any)
+url="https://github.com/Loml-1989/MicroBlood"
+license=(MIT BSD-3-Clause 'Apache-2.0 WITH LLVM-exception' LicenseRef-cyw43-driver)
+depends=(python python-pyserial pyside6 qt6-svg clang lld hicolor-icon-theme)
+optdepends=('blood-lang: the Blood compiler, from the AUR (or let the editor install it)'
+            'udisks2: opens the drive of a board that waits for new firmware'
+            'ttf-jetbrains-mono: the font for code')
+# support/libbuiltins.a is for the board, not for this computer: keep it, and keep it whole.
+options=(!strip staticlibs !debug)
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('@SHA256@')
+
+package() {
+    cd "$pkgname-$pkgver"
+    local app="$pkgdir/usr/share/microblood" f
+    find assets examples firmware starter support -type f -print0 | while IFS= read -r -d '' f; do
+        install -Dm644 "$f" "$app/$f"
+    done
+    install -Dm644 -t "$app" editor.py installer.py microblood.py launch.py
+    echo pacman > "$app/packaged"
+    chmod 644 "$app/packaged"
+    python -m compileall -q -s "$pkgdir" -p / --invalidation-mode unchecked-hash "$app"
+
+    install -d "$pkgdir/usr/bin"
+    printf '#!/bin/sh\nexec /usr/bin/python /usr/share/microblood/launch.py "$@"\n' > "$pkgdir/usr/bin/microblood"
+    chmod 755 "$pkgdir/usr/bin/microblood"
+    install -Dm644 packaging/microblood.desktop -t "$pkgdir/usr/share/applications"
+    install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/microblood.svg"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE THIRD_PARTY.md firmware/LICENSE-* support/LICENSE-*
+}

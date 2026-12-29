@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 build/
+dist/
 .venv/
 
 # Your own programs. To share one, copy it to examples/

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=MicroBlood
+Comment=Write Blood code and run it on your Pico
+Exec=microblood
+Icon=microblood
+Terminal=false
+Categories=Development;IDE;
+Keywords=blood;pico;xiao;editor;code;microcontroller;
+StartupWMClass=microblood

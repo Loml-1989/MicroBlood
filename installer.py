@@ -1,5 +1,5 @@
 """Puts MicroBlood on a board, checks what this computer still needs, and gets new versions. Used by the editor and microblood.py."""
-import json, os, re, shutil, string, subprocess, sys, tempfile, time
+import json, os, re, shutil, string, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -9,6 +9,11 @@ BOARDS = {"pico": ("Raspberry Pi Pico", "RP2040"), "pico_w": ("Raspberry Pi Pico
 CHIPS = {"RPI-RP2": "RP2040", "RP2350": "RP2350"}    # what the flashing drive calls itself
 MAKERS = {0x2E8A, 0x2886, 0x239A}                    # USB makers: Raspberry Pi, Seeed, Adafruit
 BLOOD_URL = "https://blood-lang.org/install.sh"
+WEB = "https://github.com/Loml-1989/MicroBlood"
+# Packages carry a file that says what installed them: "pacman" or "pip". A copy made with `git clone` has none.
+PACKAGED = (HERE / "packaged").read_text().strip() if (HERE / "packaged").exists() else ""
+# A package can't keep your programs next to itself, because an update or removal would take them along.
+PROGRAMS = Path.home() / "MicroBlood" / "programs" if PACKAGED else HERE / "programs"
 
 
 class InstallError(Exception):
@@ -189,6 +194,7 @@ def install_blood():
 
 # ---- New versions ----
 # A copy made with `git clone` knows where it came from. The newest version is what that place has now.
+# A package only looks at the newest release on GitHub: pacman or pip has to install it.
 
 def git(*args, timeout=60):
     return run("git", "-C", str(HERE), *args, timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
@@ -198,8 +204,25 @@ def number(version):
     return tuple(int(n) for n in re.findall(r"\d+", version)[:3])
 
 
+def latest_release():
+    """The address of the newest release ends in its version."""
+    try:
+        with urllib.request.urlopen(f"{WEB}/releases/latest", timeout=20) as page:
+            return page.url
+    except (OSError, ValueError):
+        raise InstallError("Could not look for updates. Are you online?") from None
+
+
+def how_to_update():
+    return ("Run this in a terminal: pip install --upgrade microblood   (or: pipx upgrade microblood)" if PACKAGED == "pip" else
+            "Download the new package, then run: sudo pacman -U microblood-arch.pkg.tar.zst")
+
+
 def new_version(current):
     """Looks online. None if this is the newest, else (version, [what changed])."""
+    if PACKAGED:
+        version = re.search(r"/tag/v([\d.]+)$", latest_release())
+        return (version[1], []) if version and number(version[1]) > number(current) else None
     if not (HERE / ".git").exists():
         raise InstallError("This copy was not made with `git clone`, so it can't update itself.")
     if git("rev-parse", "--abbrev-ref", "@{u}")[0]:

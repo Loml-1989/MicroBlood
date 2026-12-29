@@ -1,0 +1,85 @@
+name: Packages
+# Builds and tries the pip and Arch packages on every push. A tag such as v1.2.0 also makes a GitHub release with them.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install build twine
+      - run: packaging/build.sh python
+      - run: twine check --strict dist/*
+      - name: Install it and try the command
+        run: |
+          python -m venv "$RUNNER_TEMP/try"
+          "$RUNNER_TEMP/try/bin/pip" install --quiet dist/*.whl
+          cd "$RUNNER_TEMP"
+          try/bin/microblood --version
+          try/bin/microblood new lamp --example breathe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python
+          path: dist/
+          if-no-files-found: error
+
+  arch:
+    needs: python
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed python
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: python
+          path: dist/
+      - name: Build it (makepkg refuses to run as root)
+        run: |
+          useradd -m builder
+          chown -R builder .
+          runuser -u builder -- env PACKAGER="MicroBlood on GitHub Actions <noreply@github.com>" packaging/build.sh pacman
+      - name: Install it and try the command
+        run: |
+          pacman -U --noconfirm dist/microblood-arch.pkg.tar.zst
+          pacman -Qkk microblood
+          cd /home/builder
+          runuser -u builder -- env HOME=/home/builder microblood --version
+          runuser -u builder -- env HOME=/home/builder microblood new lamp --example breathe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arch
+          path: |
+            dist/microblood-arch.pkg.tar.zst
+            dist/PKGBUILD
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [python, arch]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: out/
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^VERSION = "\([0-9.]*\)"$/\1/p' microblood.py)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "The tag is $GITHUB_REF_NAME but microblood.py says $version"; exit 1; }
+          cp firmware/*.uf2 out/
+          (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "MicroBlood $version" --notes-file packaging/release-notes.md

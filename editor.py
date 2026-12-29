@@ -4,13 +4,13 @@
     python3 editor.py          opens the last program
     python3 editor.py lamp     opens the program in `programs/lamp`
 
-Your programs are in the folder `programs`. Uses microblood.py for building and for talking to the board.
+Your programs are in the folder `programs`, or in `~/MicroBlood/programs` if pacman or pip installed this. Uses microblood.py for building and for talking to the board.
 """
 import codecs, os, queue, re, shutil, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QFile, QFileSystemWatcher, QPointF, QRect, QSettings, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QIcon, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel,
+from PySide6.QtCore import QEvent, QFile, QFileSystemWatcher, QPointF, QRect, QSettings, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel,
                            QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextFormat)
 from PySide6.QtWidgets import (QApplication, QComboBox, QCompleter, QDialog, QHBoxLayout, QLabel, QLineEdit, QMenu,
                                QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QTextEdit, QToolTip, QVBoxLayout, QWidget)
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QCompleter, QDialog, QHB
 import installer, microblood as mb
 
 HERE = Path(__file__).resolve().parent
-PROGRAMS = HERE / "programs"
+PROGRAMS = installer.PROGRAMS
 BLACK, PANEL, LINE, RED, PAPER, DIM = "#0b0909", "#151112", "#2a2123", "#dc1f3a", "#f2ecea", "#a08b8f"
 SOFT, GOLD, CLAY, ROSE, GOOD = "#ff6b7f", "#e8b872", "#e0a690", "#d98f9f", PAPER
 KEYWORDS = """fn let const if else while for in match return break continue struct enum trait impl service extern pub
@@ -756,7 +756,7 @@ class SetUp(QDialog):
         threading.Thread(target=work, daemon=True).start()
 
     def add_to_apps(self, button):
-        done = subprocess.run(["sh", str(HERE / "install.sh")], capture_output=True, text=True)
+        done = subprocess.run(["sh", str(HERE / "install.sh")], capture_output=True, text=True, env={**os.environ, "PYTHON": sys.executable})
         self.fill() if done.returncode == 0 else button.setText("Failed")
 
 
@@ -1007,6 +1007,15 @@ class Window(QWidget):
 
     def offer(self, version, changes):
         B = QMessageBox.StandardButton
+        if installer.PACKAGED:
+            ask = QMessageBox(QMessageBox.Icon.NoIcon, "MicroBlood", f"MicroBlood {version} is out.\n\n{installer.how_to_update()}\n\n"
+                              "Your programs stay as they are.", B.Open | B.Close, self)
+            ask.setTextFormat(Qt.TextFormat.PlainText)
+            ask.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            ask.button(B.Open).setText("Open its page")
+            if ask.exec() == B.Open:
+                QDesktopServices.openUrl(QUrl(f"{installer.WEB}/releases/latest"))
+            return
         ask = QMessageBox(QMessageBox.Icon.NoIcon, "MicroBlood", f"Update to MicroBlood {version}?\n\n" + "\n".join(f"•  {c}" for c in changes)
                           + "\n\nYour programs stay as they are. The editor starts again.", B.Ok | B.Cancel, self)
         ask.setTextFormat(Qt.TextFormat.PlainText)

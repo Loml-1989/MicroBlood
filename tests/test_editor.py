@@ -38,6 +38,8 @@ class Editor(unittest.TestCase):
     def setUp(self):
         shutil.rmtree(COPY / "programs", ignore_errors=True)
         self.board = FakeBoard()
+        for owner, name in ((ed.mb.Pico, "find"), (ed.installer, "ports"), (ed.installer, "drives")):
+            self.addCleanup(setattr, owner, name, getattr(owner, name))      # the other tests need the real ones
         ed.mb.Pico.find = lambda _: self.board and self.board.port
         ed.installer.ports = ed.installer.drives = lambda: []
         self.w = ed.Window()

@@ -24,6 +24,7 @@ CLANG_FLAGS = ["--target=thumbv6m-none-eabi", "-mcpu=cortex-m0plus", "-mfloat-ab
                "-mthread-model", "single", "-Os", "-ffunction-sections", "-fdata-sections",
                "-ffp-contract=off", "-fno-builtin", "-ffreestanding", "-Wno-override-module",
                "-Wno-unused-command-line-argument"]
+ME = "python microblood.py"    # how you started it, for the help. launch.py changes this
 CRASHES = {0: "ran out of stack (is a function calling itself forever?) or touched bad memory",
            1: "a number got too big (integer overflow)", 2: "division by zero", 3: "bad bit shift",
            4: "index out of range", 5: "a `requires` rule was broken", 6: "an `ensures` rule was broken",
@@ -31,7 +32,7 @@ CRASHES = {0: "ran out of stack (is a function calling itself forever?) or touch
            11: "out of memory"}
 
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 FIRMWARE = {"seeed_xiao_rp2040": 4}    # the oldest firmware/main.c that is fine for a board; 2 for the others
 
 
@@ -71,7 +72,7 @@ def missing_tools():
 
 
 def in_launcher():
-    return (Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications/microblood.desktop").exists()
+    return installer.PACKAGED == "pacman" or (Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications/microblood.desktop").exists()
 
 
 # ---- Turning Blood into Pico machine code ----
@@ -321,12 +322,12 @@ def cmd_new(args):
     shutil.copytree(HERE / "starter", args.project, dirs_exist_ok=True)
     if args.example:
         shutil.copyfile(HERE / "examples" / f"{args.example}.blood", args.project / "main.blood")
-    say(f"made {args.project}. Now run:  python microblood.py run {args.project}")
+    say(f"made {args.project}. Now run:  {ME} run {args.project}")
 
 
 def need_project(project):
     if not (project / "package.blood").exists():
-        sys.exit(f"No package.blood in {project}. Make a project with:  python microblood.py new NAME")
+        sys.exit(f"No package.blood in {project}. Make a project with:  {ME} new NAME")
 
 
 def cmd_run(args):
@@ -378,7 +379,7 @@ def connect_or_exit(args, tries=3):
         if pico.connect():
             return pico
         time.sleep(0.3)
-    sys.exit(f"{pico.trouble}. " + ("Close it first, such as the editor." if "in use" in pico.trouble else "See steps 1 and 2 in README.md."))
+    sys.exit(f"{pico.trouble}. " + ("Close it first, such as the editor." if "in use" in pico.trouble else f"See steps 1 and 2 at {installer.WEB}"))
 
 
 def cmd_save(args):
@@ -404,19 +405,24 @@ def cmd_update(args):
     found = installer.new_version(VERSION)
     if not found:
         return say(f"{VERSION} is the newest version", "32")
+    if installer.PACKAGED:
+        return say(f"{found[0]} is out: {installer.WEB}/releases/latest\n{installer.how_to_update()}", "33")
     installer.update()
     say(f"updated to {found[0]}:", "32")
     print("\n".join(f"  {line}" for line in found[1]))
 
 
+COMMANDS = (("new", cmd_new, "make a new project"), ("run", cmd_run, "run, and run again on every save"),
+            ("save", cmd_save, "keep the program on the Pico"), ("clear", cmd_clear, "remove the kept program"),
+            ("flash", cmd_flash, "put MicroBlood on a board"), ("update", cmd_update, "get the newest version"))
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(prog=ME.split()[-1], description=__doc__.replace("python microblood.py", ME), formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", help="serial port, if it isn't found by itself (COM5, /dev/ttyACM0, ...)")
     parser.add_argument("--version", action="version", version=f"MicroBlood {VERSION}")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, func, about in (("new", cmd_new, "make a new project"), ("run", cmd_run, "run, and run again on every save"),
-                              ("save", cmd_save, "keep the program on the Pico"), ("clear", cmd_clear, "remove the kept program"),
-                              ("flash", cmd_flash, "put MicroBlood on a board"), ("update", cmd_update, "get the newest version")):
+    for name, func, about in COMMANDS:
         sub = commands.add_parser(name, help=about)
         sub.set_defaults(func=func)
         if name == "flash":

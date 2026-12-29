@@ -16,4 +16,4 @@ jobs:
       - run: pip install pyserial
       # Tests that need Blood or the editor's window are skipped here. Run them on your own computer.
       - run: python -m unittest discover -s tests -v
-      - run: python -m py_compile microblood.py editor.py installer.py
+      - run: python -m py_compile microblood.py editor.py installer.py launch.py
