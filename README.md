@@ -15,6 +15,25 @@
 
 ## 1. Set up your computer (once)
 
+### Arch Linux: install the package
+
+```sh
+curl -fLO https://github.com/Loml-1989/MicroBlood/releases/latest/download/microblood-arch.pkg.tar.zst
+sudo pacman -U microblood-arch.pkg.tar.zst
+microblood
+```
+
+pacman also installs clang, lld and the rest. If Blood is missing or you can't use the USB port yet, **⋯ > Set up this computer** in the editor helps you. Then go to [step 2](#2-put-microblood-on-the-board-once).
+
+- Your programs are in `~/MicroBlood/programs`. Updating or removing the package leaves them alone.
+- Wherever this page says `python3 microblood.py`, type `microblood` instead.
+- **Update:** the editor tells you when there is a new version. Run the first two commands again.
+- **Remove:** `sudo pacman -R microblood`
+
+It isn't on the AUR yet. To build the package yourself, download the `PKGBUILD` from the [newest release](https://github.com/Loml-1989/MicroBlood/releases/latest) and run `makepkg -si` next to it.
+
+### Everything else, or to change MicroBlood itself
+
 Get this repository with `git clone`, so MicroBlood can update itself later, and open its folder in a terminal.
 
 You need Python 3.9+, [Blood](https://github.com/anomalyco/blood), clang 16+ and ld.lld. Tested with Blood 0.0.25 and 0.0.26; Blood changes a lot, so a later version may break it.
@@ -107,7 +126,7 @@ If you have more than one board plugged in, add `--port` and the port's name bef
 
 If you got MicroBlood with `git clone`, the editor looks for a new version once a day and shows it at the bottom. Click it to see what changed and to install it. Your programs stay as they are, and if you changed MicroBlood's own files it stops instead of overwriting them. By hand: `python3 microblood.py update`.
 
-**To publish an update**, raise `VERSION` in `microblood.py` and push. If the firmware changed too, raise the number in `firmware/main.c`, write it next to the boards that need it in `FIRMWARE` in `microblood.py`, and rebuild the files in `firmware/`; the editor then asks people to put it on their boards again.
+**To publish an update**, raise `VERSION` in `microblood.py`, describe it in `packaging/release-notes.md` and push. Once the checks on GitHub have passed, `git tag v1.2.3 && git push origin v1.2.3` (with your version) makes the release with all its files. If the firmware changed too, raise the number in `firmware/main.c`, write it next to the boards that need it in `FIRMWARE` in `microblood.py`, and rebuild the files in `firmware/`; the editor then asks people to put it on their boards again.
 
 ## Examples
 
@@ -140,6 +159,8 @@ Blood has no Pico target. `microblood.py` asks Blood for the LLVM code of its We
 | `starter/` | What `new` copies |
 | `editor.py` | The editor. It uses `microblood.py` for everything about the board |
 | `installer.py` | Puts MicroBlood on a board, sets up the computer, finds updates |
+| `launch.py` | The command `microblood` |
+| `packaging/` | Makes the Arch and pip packages |
 | `site/` | The website, written in Blood |
 | `trailer/` | The trailer and its source |
 

@@ -119,12 +119,15 @@ fn get() -> str {
         el("h2", "Get it"),
         el("ol", all([
             el("li", all([
-                el("h3", "Install the tools"),
+                el("h3", "Install it"),
                 with("div", "class=\"systems\"", all([
                     "<input type=\"radio\" name=\"system\" id=\"arch\" checked><label for=\"arch\">Arch</label>\n",
                     "<input type=\"radio\" name=\"system\" id=\"ubuntu\"><label for=\"ubuntu\">Ubuntu</label>\n",
                     "<input type=\"radio\" name=\"system\" id=\"mac\"><label for=\"mac\">Mac</label>\n",
-                    with("div", "class=\"arch\"", commands(["sudo pacman -S git clang lld python-pyserial pyside6"])),
+                    with("div", "class=\"arch\"", commands([
+                        "curl -fLO https://github.com/{{repo}}/releases/latest/download/microblood-arch.pkg.tar.zst"
+                        "sudo pacman -U microblood-arch.pkg.tar.zst"
+                    ])),
                     with("div", "class=\"ubuntu\"", commands([
                         "sudo apt install git clang lld python3-serial python3-venv"
                         "python3 -m venv --system-site-packages ~/.microblood"
@@ -137,9 +140,9 @@ fn get() -> str {
                 ])),
             ])),
             el("li", all([
-                el("h3", "Download MicroBlood and open the editor"),
-                with("div", "class=\"arch-start\"", commands([clone.clone(), "cd microblood", "python3 editor.py"])),
-                with("div", "class=\"other-start\"", commands([clone.clone(), "cd microblood", "~/.microblood/bin/python editor.py"])),
+                el("h3", "Open the editor"),
+                with("div", "class=\"arch-start\"", commands(["microblood"])),
+                with("div", "class=\"other-start\"", commands([clone, "cd microblood", "~/.microblood/bin/python editor.py"])),
                 el("p", "If Blood or anything else is missing, the editor tells you and helps you install it."),
             ])),
             el("li", all([

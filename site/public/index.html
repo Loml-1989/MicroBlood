@@ -63,11 +63,12 @@
 <img src="editor.png" alt="The MicroBlood editor running a program that breathes in six shades of red" loading="lazy">
 </section>
 <section id="get" class="get-it"><h2>Get it</h2>
-<ol><li><h3>Install the tools</h3>
+<ol><li><h3>Install it</h3>
 <div class="systems"><input type="radio" name="system" id="arch" checked><label for="arch">Arch</label>
 <input type="radio" name="system" id="ubuntu"><label for="ubuntu">Ubuntu</label>
 <input type="radio" name="system" id="mac"><label for="mac">Mac</label>
-<div class="arch"><div class="cmd"><pre tabindex="0">sudo pacman -S git clang lld python-pyserial pyside6</pre><button type="button" class="copy" hidden>Copy</button></div>
+<div class="arch"><div class="cmd"><pre tabindex="0">curl -fLO https://github.com/{{repo}}/releases/latest/download/microblood-arch.pkg.tar.zst
+sudo pacman -U microblood-arch.pkg.tar.zst</pre><button type="button" class="copy" hidden>Copy</button></div>
 </div>
 <div class="ubuntu"><div class="cmd"><pre tabindex="0">sudo apt install git clang lld python3-serial python3-venv
 python3 -m venv --system-site-packages ~/.microblood
@@ -80,10 +81,8 @@ python3 -m venv ~/.microblood
 </div>
 </div>
 </li>
-<li><h3>Download MicroBlood and open the editor</h3>
-<div class="arch-start"><div class="cmd"><pre tabindex="0">git clone https://github.com/{{repo}} microblood
-cd microblood
-python3 editor.py</pre><button type="button" class="copy" hidden>Copy</button></div>
+<li><h3>Open the editor</h3>
+<div class="arch-start"><div class="cmd"><pre tabindex="0">microblood</pre><button type="button" class="copy" hidden>Copy</button></div>
 </div>
 <div class="other-start"><div class="cmd"><pre tabindex="0">git clone https://github.com/{{repo}} microblood
 cd microblood
