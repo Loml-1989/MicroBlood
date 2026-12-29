@@ -1,0 +1,6 @@
+/// The board at the top of the page. Runs in the browser, needs nothing else.
+Package {
+    name: "light"
+    entry: "light.main"
+    ffi: Ffi { symbols: ["light_open", "light_view", "light_program", "light_tint", "light_frame", "light_now"] }
+}

@@ -1,0 +1,474 @@
+/// The cut: what is on screen at every moment. 120 beats a minute, so a beat is 15 frames.
+namespace film
+
+pub const FPS: f32 = 30.0
+pub const FRAMES: u64 = 1080
+/// The clock of the cut starts here: all times below are 2 s later than in the video.
+const START: f32 = 2.0
+
+struct Kit { big: Type, small: Type, code: Type }
+
+fn ease(a: f32, b: f32, t: f32) -> f32 { std.f32.smoothstep(a, b, t) }
+fn out(t: f32) -> f32 {
+    let u = 1.0 - clamp01(t)
+    1.0 - u * u * u
+}
+
+/// Lub-dub, once a second.
+fn heart(t: f32) -> f32 {
+    let p = std.f32.fract(t)
+    let dub = if p > 0.2 { 0.7 * std.f32.exp(-(p - 0.2) * 9.0) } else { 0.0f32 }
+    std.f32.max(std.f32.exp(-p * 9.0), dub)
+}
+
+/// Sets a line with `[TAGS]` as red blocks that drip. `age` is how long it has been on screen.
+fn say(mut c: Canvas, k: Kit, line: str, x: f32, y: f32, size: f32, age: f32) fails { text.font.Error } {
+    if age < 0.0 { return () }
+    let a = clamp01(age / 0.10)
+    let lift = (1.0 - out(age / 0.22)) * size * 0.35
+    let at = x
+    let first = true
+    for piece in line.split("[") {
+        let plain: str = piece.clone()
+        if !first {
+            let halves = piece.split("]")
+            let word: str = halves[0].clone()
+            plain = halves[1].clone()
+            let w = k.big.width(word, size)
+            let pad = size * 0.20
+            let open = out(age / 0.18)
+            c.rect(at - pad, y - size * 0.98, (w + pad * 2.0) * open, size * 1.20, red(), 1.0)
+            for i in 0u32..4 {
+                let h = std.f32.fract(std.f32.sin(i.to_f32() * 17.3 + w) * 917.0)
+                let dx = (i.to_f32() + 0.25 + 0.5 * h) / 4.0 * (w + pad)
+                let late = 0.12 + 0.25 * h
+                if age > late {
+                    c.drip(at - pad * 0.5 + dx, y + size * 0.20, size * (0.10 + 0.42 * h) * out((age - late) / 1.3), size * (0.035 + 0.02 * h), red())
+                }
+            }
+            c.text(k.big, word, at, y, size, black(), clamp01((age - 0.05) / 0.08))?
+            at += w + pad
+        }
+        first = false
+        if plain.len() > 0 {
+            c.text(k.big, plain, at, y + lift, size, paper(), a)?
+            at += k.big.width(plain, size)
+        }
+        if plain.ends_with(" ") { at += size * 0.10 }
+    }
+}
+
+fn empty_world() -> World {
+    World {
+        eye: v3(0.0, 0.0, -7.0), look: v3(0.0, 0.0, 0.0), zoom: 1.9, a: Board.none(), b: Board.none(), splash: -1.0,
+        drop: Drop { on: false, pos: v3(0.0, 0.0, 0.0), r: 0.35, tip: 0.8 }, rush: 0.0, travel: 0.0, shift: 0.0,
+    }
+}
+
+fn blood() -> Rgb { rgb(255.0, 26.0, 34.0) }
+
+/// Darkens the dots near the bottom, where the words go.
+fn Dots.shade(mut d: Dots, from: f32, to: f32, keep: f32) {
+    for row in 0..ROWS {
+        let y = row.to_f32() * ROW
+        let k = 1.0 - (1.0 - keep) * ease(from, to, y)
+        if k < 1.0 {
+            for i in row * COLS..(row + 1) * COLS {
+                d.lum[i] *= k
+                let g = d.glow[i]
+                d.glow[i] = rgb(g.r * k, g.g * k, g.b * k)
+            }
+        }
+    }
+}
+
+// ---- 2 to 10 s: the drop, the fall, the board comes alive ----
+fn opening(mut c: Canvas, mut d: Dots, k: Kit, t: f32) fails { text.font.Error } {
+    let w = empty_world()
+    let fall = clamp01((t - 4.5) / 1.5)
+    let y = 14.0 - 13.45 * fall * fall
+    let beat = heart(t) * (1.0 - ease(4.0, 4.5, t))
+    let hang = ease(3.6, 4.5, t)
+    w.drop = Drop { on: t < 6.0, pos: v3(0.0, y, 0.02), r: 0.33 + 0.035 * beat, tip: 0.72 + 0.20 * hang + 0.5 * fall }
+    w.rush = ease(4.5, 5.0, t) * (1.0 - ease(5.7, 6.0, t))
+    w.travel = 5200.0 * fall * fall
+    let turn = 0.55 + (t - 6.0) * 0.07
+    let kick = if t > 6.0 { std.f32.exp(-(t - 6.0) * 6.0) * std.f32.sin((t - 6.0) * 60.0) * 0.10 } else { 0.0f32 }
+    let u = ease(5.35, 5.98, t)
+    let near = 4.75 - 0.10 * std.f32.max(t - 6.0, 0.0)
+    let wide = v3(-near * std.f32.sin(turn), near * 0.80 + kick, -near * std.f32.cos(turn))
+    w.eye = mixv(v3(0.0, y + 0.25, 0.15 - 1.75), wide, u)
+    w.look = mixv(v3(0.0, y + 0.22, 0.15), v3(0.0, -0.62 + kick + (y - 0.55) * 0.75 * (if t < 6.0 { 1.0 } else { 0.0f32 }), 0.0), u)
+    w.shift = 0.98 * (1.0 - u) + 0.04 * u
+    if t > 4.6 {
+        w.a = Board { on: true, yaw: 1.15, ..Board.none() }
+        w.a.fill = if t < 6.1 { 0.0 } else { (t - 6.1) / 1.75 }
+        if t >= 8.0 {
+            w.a.fill = 1.2
+            w.a.wave = std.f32.fract(t) * 1.4
+            w.a.light = blood()
+            w.a.power = 0.25 + 0.95 * std.f32.exp(-std.f32.fract(t * 2.0) * 3.0)
+        }
+        w.splash = t - 6.0
+    }
+    d.shoot(w)
+    if t > 5.9 { d.shade(800.0, 900.0, 0.25) }
+    c.print(d)
+    if t < 4.95 {
+        say(mut c, k, "changed one line?", 120.0, 440.0, 92.0, t - 2.1)?
+        say(mut c, k, "flash it again.", 120.0, 560.0, 92.0, t - 2.35)?
+        say(mut c, k, "and [AGAIN].", 120.0, 730.0, 92.0, t - 3.1)?
+    }
+    if t > 6.5 { say(mut c, k, "or you could just [SAVE].", 120.0, 950.0, 80.0, t - 6.5)? }
+}
+
+/// Blood filling the screen up to a wavy line.
+fn flood(mut c: Canvas, level: f32, t: f32) {
+    for x in 0..W {
+        let fx = x.to_f32()
+        let top = level + 26.0 * std.f32.sin(fx / 170.0 + t * 5.0) + 13.0 * std.f32.sin(fx / 71.0 - t * 8.0)
+        for y in pixel(top, H)..H {
+            c.mix(x, y, red(), clamp01(y.to_f32() + 1.0 - top))
+        }
+    }
+}
+
+// ---- 10 to 12 s: the name ----
+fn title(mut c: Canvas, k: Kit, t: f32) fails { text.font.Error } {
+    c.clear(red())
+    for row in 0u32..60 {
+        for col in 0u32..107 {
+            let x = col.to_f32() * 18.0 + (if row % 2 == 1 { 9.0 } else { 0.0f32 })
+            let y = row.to_f32() * 18.0
+            let wave = 60.0 * std.f32.sin(y / 190.0 + t * 2.5)
+            let r = 8.5 * ease(1380.0, 2050.0, x + wave + y * 0.25)
+            if r > 0.7 { c.dot(x, y, r, rgb(132.0, 14.0, 32.0)) }
+        }
+    }
+    let ink = black()
+    let a = t - 10.0
+    let hit = 14.0 * std.f32.exp(-std.f32.fract(t * 2.0) * 14.0)
+    let g1 = 420.0 * (1.0 + 0.10 * std.f32.exp(-a * 16.0))
+    c.text(k.big, "micro", 96.0 + hit * 0.4, 470.0 + hit, g1, ink, 1.0)?
+    if a >= 0.5 {
+        let g2 = 420.0 * (1.0 + 0.10 * std.f32.exp(-(a - 0.5) * 16.0))
+        c.text(k.big, "blood", 96.0 + hit * 0.4, 860.0 + hit, g2, ink, 1.0)?
+    }
+    if a >= 0.6 { c.text(k.small, "live reload for the pico and xiao rp2040", 112.0, 985.0, 38.0, ink, clamp01((a - 0.6) / 0.1))? }
+}
+
+// ---- 12 to 25 s: change, save, run ----
+
+fn Dots.cable(mut d: Dots, from: (f32, f32), to: (f32, f32), wave: f32) {
+    let (ax, ay) = from
+    let (bx, by) = to
+    for s in 0u32..420 {
+        let u = s.to_f32() / 419.0
+        let v = 1.0 - u
+        let x = v * v * v * ax + 3.0 * v * v * u * (ax + 130.0) + 3.0 * v * u * u * (bx - 150.0) + u * u * u * bx
+        let y = v * v * v * ay + 3.0 * v * v * u * (ay + 90.0) + 3.0 * v * u * u * (by + 30.0) + u * u * u * by
+        let q = (u - wave) * 6.0
+        let bright = 0.34 + (if wave >= 0.0 { 1.0 * std.f32.exp(-q * q) } else { 0.0f32 })
+        let r0 = pixel((y - 11.0) / ROW, ROWS - 1)
+        for row in r0..pixel((y + 11.0) / ROW + 1.0, ROWS) {
+            for col in pixel((x - 11.0) / PITCH, COLS - 1)..pixel((x + 11.0) / PITCH + 1.0, COLS) {
+                let (dx, dy) = dot_pos(col, row)
+                let r = std.f32.hypot(dx - x, dy - y) / 11.0
+                if r < 1.0 {
+                    let i = row * COLS + col
+                    d.lum[i] = std.f32.max(d.lum[i], bright * (1.0 - 0.6 * r * r))
+                }
+            }
+        }
+    }
+}
+
+/// The state after each key: `gap` seconds apart, from `start` on.
+fn typing(states: Vec<str>, t: f32, start: f32, gap: f32) -> str {
+    if t < start { return states[0].clone() }
+    let i = ((t - start) / gap).to_u64() + 1
+    states[if i < states.len() { i } else { states.len() - 1 }].clone()
+}
+
+/// How bright the light is `dt` seconds after the program started: what `breathe` in the program does.
+fn breath(dt: f32, pace: f32) -> f32 {
+    let level = 1.0 - std.f32.abs(2.0 * std.f32.fract(dt / (pace * 0.2)) - 1.0)
+    level * level
+}
+
+/// The last save, and the last run that began. A run begins 0.3 s after its save, as measured on a XIAO.
+fn saved_at(t: f32) -> f32 {
+    if t >= 23.5 { 23.5 } else if t >= 21.0 { 21.0 } else if t >= 19.0 { 19.0 } else if t >= 16.5 { 16.5 } else { 14.0 }
+}
+fn began_at(t: f32) -> f32 {
+    if t >= 23.8 { 23.8 } else if t >= 22.0 { 22.0 } else if t >= 21.3 { 21.3 } else if t >= 16.8 { 16.8 } else if t >= 14.3 { 14.3 } else { 11.6 }
+}
+
+fn number(s: str) -> f32 {
+    let n: f32 = 0.0
+    for ch in s.chars() { if ch >= 48 && ch <= 57 { n = n * 10.0 + (ch - 48).to_f32() } }
+    n
+}
+
+fn demo(mut c: Canvas, mut d: Dots, k: Kit, t: f32) fails { text.font.Error } {
+    let since = t - saved_at(t)
+    let broken = t >= 19.0 && t < 21.0
+    let run = t - began_at(t)
+    let pace: f32 = if t < 16.8 { 12.0 } else { 3.0 }
+    // 22 to 23.8 s: a loop with nothing in it. A program starts with the light off, and this one never turns it on.
+    let looping = t >= 22.0
+    let stuck = looping && t < 23.8
+    let shine = if stuck { 0.0f32 } else { breath(run, pace) }
+    let w = empty_world()
+    let sway = std.f32.sin((t - 12.0) * 0.6) * 0.10
+    w.a = Board { on: true, xiao: true, yaw: 2.35 + sway, pitch: 0.0, fill: 1.2, ..Board.none() }
+    w.a.light = blood()
+    w.a.power = if stuck { 0.0 } else { (0.05 + 1.65 * shine) * (if t < 14.3 { 0.30 } else { 1.0f32 }) }
+    if t >= 14.2 && since > 0.2 && since < 0.85 && !broken { w.a.wave = (since - 0.2) * 2.4 }
+    w.eye = v3(-0.55, 2.75, -2.6)
+    w.look = v3(0.0, 0.0, 0.0)
+    w.zoom = 1.75 * (if looping { 1.0 + 0.04 * std.f32.exp(-(t - 22.0) * 9.0) } else { 1.0f32 })
+    w.shift = 0.90
+    d.shoot(w)
+    d.aura(w, (if t < 14.3 { 0.10 } else { 0.40f32 }) * shine)
+    let plug = w.a.plug_on_screen(Lens.of(w))
+    let slide = (1.0 - out((t - 12.0) / 0.45)) * 900.0
+    let sent = if t >= 14.0 && !broken && since < 0.32 { since / 0.28 } else { -1.0f32 }
+    d.cable((1090.0, 690.0 + slide), plug, sent)
+    c.print(d)
+
+    let colour = typing([
+        "60, 0, 0", "6, 0, 0", ", 0, 0", "2, 0, 0", "25, 0, 0", "255, 0, 0",
+    ], t, 12.80, 0.16)
+    let speed = typing(["12", "1", "", "3"], t, 16.08, 0.12)
+    let name = if t >= 18.4 && t < 20.32 { "breath" } else { "breathe" }
+    let seen = t >= 19.25 && t < 21.1
+    let refill = "breathe(255, 0, 0)"
+    let back = if t < 22.75 { 0 } else { pixel((t - 22.75) / 0.03 + 1.0, refill.len()) }
+    let parts = colour.split(", ")
+    let whole = parts.len() == 3 && parts[0].len() > 0 && parts[1].len() > 0 && parts[2].len() > 0
+    let mark: (u64, u64) = if looping { (4, 8 + back) } else if t < 16.0 {
+        // The caret stands behind the number that changes.
+        (5, 16 + parts[0].len())
+    } else if t < 18.0 { (0, 18 + speed.len()) } else { (5, 8 + name.len()) }
+    let (focus, caret) = mark
+    let ran = (run / (pace * 0.2)).to_u64() + 1
+    let screen = Screen {
+        lines: if looping { [
+            "const PACE: u32 = 3",
+            "",
+            "fn run() needs { pico.Pico } {",
+            "    while true {",
+            "        ${refill[0..back]}",
+            "    }",
+            "}",
+        ] } else { [
+            "const PACE: u32 = $speed",
+            "",
+            "fn run() needs { pico.Pico } {",
+            "    while true {",
+            "        pico.Pico.print(\"Breathing...\\n\")",
+            "        $name($colour)",
+            "    }",
+            "}",
+        ] },
+        first: 4, focus, caret,
+        wrong: if seen { 5 } else { -1 },
+        tinted: if looping { if back == refill.len() { 4 } else { -1 } } else if whole && name == "breathe" { 5 } else { -1 },
+        tint: if whole { rgb(number(parts[0]), number(parts[1]), number(parts[2])) } else { black() },
+        prints: if looping { 0 } else if ran > 2 { 2 } else { ran },
+        status: if seen { "Line 9: breath is not bound; did you mean breathe?" } else if stuck { "Running (0 KB, 0.3 s after saving)" } else if t >= 14.3 { "Running (1 KB, 0.3 s after saving)" } else { "" },
+        status_color: if seen { alarm() } else { paper() },
+        press: if t >= 14.0 { std.f32.exp(-since * 9.0) } else { 0.0 },
+        waiting: t >= 14.0 && since < 0.3,
+    }
+    let edge = if t >= 14.0 && since < 0.5 { 1.0 - since * 2.0 } else { 0.0f32 }
+    c.editor(k, screen, 110.0, 290.0 + slide, edge, std.f32.fract(t * 2.0) < 0.6)?
+    if t >= 14.3 && t < 18.0 { c.text(k.small, "measured on a real xiao rp2040", 1180.0, 1010.0, 30.0, rgb(196.0, 178.0, 181.0), clamp01((t - 14.3) / 0.15))? }
+
+    let cx: f32 = 110.0
+    let cy: f32 = 208.0
+    let cs: f32 = 92.0
+    if t < 14.0 { say(mut c, k, "make it [BRIGHTER].", cx, cy, cs, t - 12.3)? }
+    else if t < 14.5 { say(mut c, k, "hit [SAVE].", cx, cy, cs, t - 14.0)? }
+    else if t < 16.0 { say(mut c, k, "[0.3] seconds later.", cx, cy, cs, t - 14.5)? }
+    else if t < 18.0 { say(mut c, k, "now make it [FASTER].", cx, cy, cs, t - 16.0)? }
+    else if t < 19.25 { say(mut c, k, "make a [TYPO].", cx, cy, cs, t - 18.0)? }
+    else if t < 20.3 { say(mut c, k, "bad code isn't [SENT].", cx, cy, cs, t - 19.25)? }
+    else if t < 22.0 { say(mut c, k, "fix it and [SAVE].", cx, cy, cs, t - 20.3)? }
+    else if t < 23.4 { say(mut c, k, "stuck in a [LOOP]?", cx, cy, cs, t - 22.0)? }
+    else { say(mut c, k, "just [SAVE] again.", cx, cy, cs, t - 23.4)? }
+}
+
+// ---- 25 to 28 s: the boards ----
+fn rush(mut c: Canvas, mut d: Dots, k: Kit, t: f32) fails { text.font.Error } {
+    let w = empty_world()
+    let pico = Board { on: true, fill: 1.2, wave: std.f32.fract(t) * 1.5, light: blood(), power: 0.3 + heart(t), ..Board.none() }
+    let line: str = ""
+    let from: f32 = 25.0
+    if t < 26.0 {
+        let u = t - 25.0
+        w.a = Board { yaw: 0.5 + 0.12 * u, ..pico }
+        w.eye = v3(0.9 - 0.3 * u, 2.3, -2.2)
+        w.look = v3(0.1, -0.35, 0.25)
+        line = "you flash it [ONCE]."
+    } else if t < 27.0 {
+        let u = t - 26.0
+        w.a = Board { yaw: 0.55 + 0.20 * u, ..pico }
+        w.eye = v3(0.4, 3.1, -3.7)
+        w.look = v3(0.0, -0.55, -0.1)
+        line = "runs on your [PICO]."
+        from = 26.0
+    } else {
+        let u = t - 27.0
+        let shades: [Rgb; 2] = [blood(), blood()]
+        w.a = Board { xiao: true, yaw: 2.65 + 0.25 * u, light: shades[pixel(u * 2.0, 1)], power: 0.35 + 1.1 * std.f32.exp(-std.f32.fract(u * 2.0) * 2.5), ..pico }
+        w.eye = v3(-0.45, 2.05, -2.25)
+        w.look = v3(-0.03, -0.34, 0.0)
+        line = "and your [XIAO]."
+        from = 27.0
+    }
+    let punch = std.f32.exp(-(t - from) * 10.0)
+    w.zoom = 1.9 * (1.0 + 0.05 * punch)
+    d.shoot(w)
+    d.shade(780.0, 900.0, 0.18)
+    c.print(d)
+    say(mut c, k, line, 120.0, 960.0, 104.0, t - from)?
+}
+
+// ---- 28 to 32 s: six breaths, each in its own colour ----
+fn breathing(mut c: Canvas, mut d: Dots, k: Kit, t: f32) fails { text.font.Error } {
+    let u = t - 28.0
+    let shades: [(str, Rgb); 6] = [
+        ("breathe(255, 0, 0)", rgb(255.0, 0.0, 0.0)),
+        ("breathe(210, 0, 0)", rgb(210.0, 0.0, 0.0)),
+        ("breathe(165, 0, 0)", rgb(165.0, 0.0, 0.0)),
+        ("breathe(120, 0, 0)", rgb(120.0, 0.0, 0.0)),
+        ("breathe(80, 0, 0)", rgb(80.0, 0.0, 0.0)),
+        ("breathe(45, 0, 0)", rgb(45.0, 0.0, 0.0)),
+    ]
+    let now = pixel(u * 1.5, 5)
+    let level = breath(u * 1.5, 5.0)
+    let (_line, light) = shades[now]
+    let w = empty_world()
+    w.a = Board { on: true, xiao: true, yaw: 2.55 + 0.07 * u, fill: 1.2, light, power: (0.04 + 1.9 * level) * light.r / 255.0, ..Board.none() }
+    w.eye = v3(-0.5, 2.55 - 0.03 * u, -2.35 + 0.04 * u)
+    w.look = v3(0.0, -0.02, 0.0)
+    w.zoom = 1.75 + 0.03 * level
+    w.shift = 0.80
+    d.shoot(w)
+    d.aura(w, 0.95 * level * light.r / 255.0)
+    c.print(d)
+    let size: f32 = 46.0
+    for i in 0..shades.len() {
+        let (line, tint) = shades[i]
+        let age = u - 0.25 - i.to_f32() * 0.07
+        let y = 420.0 + i.to_f32() * 84.0
+        let lit = if i == now { 1.0 } else { 0.45f32 }
+        code_row(mut c, k, line, 116.0 - 40.0 * (1.0 - out(age / 0.3)), y, size, lit * clamp01(age / 0.15))?
+        if age > 0.1 { c.dot(116.0 + k.code.width(line, size) + 44.0, y - 15.0, 13.0 + (if i == now { 9.0 * level } else { 0.0f32 }), rgb(tint.r * lit, tint.g * lit, tint.b * lit)) }
+    }
+    if t < 30.0 { say(mut c, k, "six reds. six [LINES].", 110.0, 208.0, 92.0, u - 0.05)? }
+    else { say(mut c, k, "pick your [SHADE].", 110.0, 208.0, 92.0, t - 30.0)? }
+}
+
+// ---- 32 to 38 s: the end card, and how this was made. Its clock runs 4 s behind ----
+fn finale(mut c: Canvas, mut d: Dots, k: Kit, t: f32) fails { text.font.Error } {
+    let a = t - 28.0
+    let w = empty_world()
+    if t < 31.0 {
+        let apart = 0.6 + 0.4 * out(a / 0.7)
+        let pico = Board { on: true, fill: 1.2, wave: std.f32.fract(t) * 1.5, light: blood(), power: 0.2 + heart(t), ..Board.none() }
+        w.a = Board { pos: v3(-2.95 * apart, 1.62, 0.0), yaw: 0.35 + a * 0.10, pitch: -1.05, roll: -0.35, ..pico }
+        w.b = Board { xiao: true, pos: v3(2.75 * apart, 1.40, 0.0), yaw: 2.84 - a * 0.10, pitch: 1.05, roll: -0.3, ..pico }
+        w.b.light = blood()
+        w.drop = Drop { on: true, pos: v3(0.0, 0.98 + 0.05 * std.f32.sin(a * 2.0), 0.0), r: 0.62 + 0.07 * heart(t), tip: 1.45 }
+        w.eye = v3(0.0, 0.5, -9.2)
+        w.look = v3(0.0, 0.05, 0.0)
+        w.zoom = 2.0
+        d.shoot(w)
+        d.shade(640.0, 720.0, 0.0)
+        c.print(d)
+        let s: f32 = 212.0
+        let x = 960.0 - 5.0 * 0.7 * s
+        let y = 850.0 + 20.0 * std.f32.exp(-a * 12.0)
+        c.text(k.big, "micro", x, y, s, paper(), 1.0)?
+        let bx = x + 5.0 * 0.7 * s
+        c.text(k.big, "blood", bx, y, s, red(), 1.0)?
+        // Drips start inside the letters, under a stem or a bowl.
+        let drips: [(f32, f32, f32); 6] = [(0.16f32, 0.50f32, 9.0f32), (1.44, 0.30, 7.0), (1.66, 0.75, 10.0), (2.50, 0.42, 8.0), (3.55, 0.62, 9.0), (4.56, 0.36, 8.0)]
+        for (at, reach, r) in drips {
+            c.drip(bx + at * 0.7 * s, y - 14.0, 14.0 + 130.0 * reach * out((a - 0.15 - reach * 0.3) / 2.2) * (if a > 0.15 + reach * 0.3 { 1.0 } else { 0.0f32 }), r, red())
+        }
+        if a > 0.5 {
+            let line = "save a file. your board runs it."
+            c.text(k.small, line, 960.0 - k.small.width(line, 34.0) - 20.0, 1010.0, 34.0, paper(), clamp01((a - 0.5) / 0.15))?
+        }
+        if a > 1.0 {
+            let cmd = "$ python3 editor.py"
+            let n = pixel((a - 1.0) * 32.0, cmd.len())
+            c.text(k.code, cmd[0..n], 1010.0, 1010.0, 44.0, rgb(255.0, 147.0, 160.0), 1.0)?
+            if std.f32.fract(t * 2.0) < 0.6 { c.rect(1010.0 + n.to_f32() * 0.6 * 44.0 + 4.0, 973.0, 20.0, 45.0, red(), 1.0) }
+        }
+    } else {
+        w.drop = Drop { on: true, pos: v3(0.0, 0.55, 0.0), r: 0.50 + 0.10 * heart(t), tip: 1.15 }
+        w.eye = v3(0.0, 0.3, -7.0)
+        w.look = v3(0.0, 0.0, 0.0)
+        d.shoot(w)
+        c.print(d)
+        say(mut c, k, "made with [BLOOD]. the music too.", 270.0, 790.0, 62.0, t - 31.1)?
+        let gone = ease(33.35, 33.75, t)
+        c.rect(0.0, 0.0, 1920.0, 1080.0, black(), gone)
+    }
+    if a < 0.12 { c.rect(0.0, 0.0, 1920.0, 1080.0, paper(), 0.75 * (1.0 - a / 0.12)) }
+}
+
+fn draw(mut c: Canvas, mut d: Dots, k: Kit, t: f32) fails { text.font.Error } {
+    c.clear(black())
+    if t < 10.0 {
+        opening(mut c, mut d, k, t)?
+        if t >= 6.0 && t < 6.1 { c.rect(0.0, 0.0, 1920.0, 1080.0, paper(), 0.7 * (1.0 - (t - 6.0) / 0.1)) }
+        if t > 9.35 { flood(mut c, 1130.0 - 1190.0 * ease(9.35, 9.98, t), t) }
+    } else if t < 11.65 { title(mut c, k, t)? }
+    else if t < 12.0 {
+        title(mut c, k, t)?
+        // Drain away: black comes down behind the red.
+        let level = -60.0 + 1200.0 * ease(11.65, 12.0, t)
+        for x in 0..W {
+            let fx = x.to_f32()
+            let edge = level + 26.0 * std.f32.sin(fx / 170.0 + t * 5.0) + 13.0 * std.f32.sin(fx / 71.0 - t * 8.0)
+            for y in 0..pixel(edge, H) { c.mix(x, y, black(), 1.0) }
+        }
+    } else if t < 25.0 { demo(mut c, mut d, k, t)? }
+    else if t < 28.0 { rush(mut c, mut d, k, t)? }
+    else if t < 32.0 { breathing(mut c, mut d, k, t)? }
+    else { finale(mut c, mut d, k, t - 4.0)? }
+}
+
+/// film video FROM TO: raw frames on stdout.  film still FRAME...: the same for single frames.  film sound FILE
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, text.font.Error, audio.Error } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args[0] == "sound" {
+            std.sys.Fs.write(args[1], soundtrack()?)?
+            return ()
+        }
+        let k = Kit {
+            big: Type { bytes: std.sys.Fs.read("big.ttf")?, advance: 0.7 }
+            small: Type { bytes: std.sys.Fs.read("small.ttf")?, advance: 0.7 }
+            code: Type { bytes: std.sys.Fs.read("code.ttf")?, advance: 0.6 }
+        }
+        let c = Canvas.new()
+        let d = Dots.new()
+        let frames: Vec<u64> = []
+        if args[0] == "video" {
+            for f in std.num.parse_u64(args[1])?..std.num.parse_u64(args[2])? { frames.push(f) }
+        } else {
+            for i in 1..args.len() { frames.push(std.num.parse_u64(args[i])?) }
+        }
+        for f in frames {
+            draw(mut c, mut d, k, f.to_f32() / FPS + START)?
+            std.sys.Stdio.write_out(c.px)?
+        }
+    }
+}

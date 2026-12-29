@@ -1,0 +1,191 @@
+/// The MicroBlood page. `../build.sh` runs this and saves what it prints as ../public/index.html.
+/// {{repo}} and {{url}} are filled in by GitHub when the page goes online: see .github/workflows/site.yml.
+namespace page
+
+/// Plain text, safe inside HTML.
+fn t(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+
+fn el(tag: str, inner: str) -> str { "<$tag>$inner</$tag>\n" }
+fn with(tag: str, attrs: str, inner: str) -> str { "<$tag $attrs>$inner</$tag>\n" }
+fn link(to: str, words: str) -> str { "<a href=\"$to\">${t(words)}</a>" }
+fn code(text: str) -> str { "<code>${t(text)}</code>" }
+fn all(parts: Vec<str>) -> str { std.text.join(parts, "") }
+
+/// Commands with a button that copies them.
+fn commands(lines: Vec<str>) -> str {
+    let text = t(std.text.join(lines, "\n"))
+    "<div class=\"cmd\"><pre tabindex=\"0\">$text</pre><button type=\"button\" class=\"copy\" hidden>Copy</button></div>\n"
+}
+
+fn head() -> str {
+    let title = "MicroBlood: press save, the board runs it"
+    let about = "Write a program in Blood, press save, and your Raspberry Pi Pico or XIAO RP2040 runs it about 0.3 seconds later."
+    all([
+        "<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n",
+        el("title", title),
+        "<meta name=\"description\" content=\"$about\">\n<meta name=\"theme-color\" content=\"#090909\">\n",
+        "<meta property=\"og:title\" content=\"$title\">\n<meta property=\"og:description\" content=\"$about\">\n",
+        "<meta property=\"og:image\" content=\"{{url}}/trailer.jpg\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n",
+        "<link rel=\"icon\" href=\"icon.svg\">\n<link rel=\"stylesheet\" href=\"style.css\">\n",
+        "<link rel=\"preload\" href=\"fonts/martian-bold.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n",
+        "<script src=\"page.js\" defer></script>\n",
+    ])
+}
+
+fn hero() -> str {
+    let program = "while true {\n    breathe(255, 0, 0)\n    breathe(165, 0, 0)\n    breathe(80, 0, 0)\n}"
+    with("header", "class=\"hero\"", all([
+        "<canvas id=\"board\" role=\"img\" aria-label=\"A XIAO RP2040 whose light follows the program\"></canvas>\n",
+        with("nav", "aria-label=\"Page\"", all([
+            "<a class=\"name\" href=\"#top\"><img src=\"icon.svg\" alt=\"\" width=\"30\" height=\"30\">microblood</a>\n",
+            "<span class=\"links\">${link("#get", "Get it")} ${link("#boards", "Boards")} ${link("https://github.com/{{repo}}", "GitHub")}</span>\n",
+        ])),
+        with("div", "class=\"say\"", all([
+            el("h1", "Press save. The board runs it."),
+            el("p", "Write a program in ${link("https://github.com/anomalyco/blood", "Blood")}, and your Raspberry Pi Pico or XIAO RP2040 is running it about 0.3 seconds after you save. You flash the board once. After that, it only takes the USB cable."),
+            with("form", "class=\"try\" id=\"try\"", all([
+                "<div class=\"bar\"><b>breathe</b><span class=\"on\">XIAO RP2040</span><button type=\"submit\">Run</button></div>\n",
+                "<div class=\"edit\"><pre id=\"rows\" aria-hidden=\"true\"></pre><pre id=\"look\" aria-hidden=\"true\"></pre>",
+                "<textarea id=\"code\" aria-label=\"Program\" aria-describedby=\"line\" rows=\"7\" spellcheck=\"false\" autocapitalize=\"off\" autocomplete=\"off\" wrap=\"off\">${t(program)}</textarea></div>\n",
+                "<p id=\"line\" role=\"status\">Change a number, then press Run.</p>\n",
+            ])),
+            "<p class=\"links\"><a class=\"get\" href=\"#get\">Get MicroBlood</a> <a href=\"#trailer\">Watch the trailer, 36 seconds</a></p>\n",
+        ])),
+    ]))
+}
+
+fn trailer() -> str {
+    with("section", "id=\"trailer\" class=\"trailer\"", all([
+        "<video controls preload=\"none\" poster=\"trailer.jpg\" width=\"1920\" height=\"1080\" src=\"trailer.mp4\" aria-label=\"The MicroBlood trailer\"></video>\n",
+        el("p", "36 seconds, with sound and a few bright flashes. The picture and the music are made by a Blood program too."),
+    ]))
+}
+
+fn answer(when: str, then: str) -> str { "${el("dt", t(when))}${el("dd", then)}" }
+
+fn trouble() -> str {
+    with("section", "class=\"trouble\"", all([
+        el("h2", "When something goes wrong"),
+        el("dl", all([
+            answer("You make a typo", all([
+                el("p", "The editor marks it while you type. Code with a mistake is never sent, so the board keeps running the last version that worked."),
+                with("p", "class=\"error\"", t("Line 9: breath is not bound; did you mean breathe?")),
+            ])),
+            answer("Your program gets stuck", el("p", "It has one of the chip's two cores to itself. The other one keeps listening, so you can fix the loop and save again. No unplugging.")),
+            answer("Your program crashes", all([
+                el("p", "The editor says why, and in which function. The board waits for your next save."),
+                with("p", "class=\"error\"", t("Crashed: division by zero in average.")),
+            ])),
+            answer("You need the laptop for something else", el("p", "Choose <b>Keep on the board</b>. From then on the program starts whenever the board gets power.")),
+        ])),
+    ]))
+}
+
+fn editor() -> str {
+    with("section", "class=\"editor\"", all([
+        with("div", "class=\"words\"", all([
+            el("h2", "A small editor comes with it"),
+            el("p", "The window has your code, Run, Stop, and what the board prints."),
+            el("ul", all([
+                el("li", "A dot next to a line shows the colour it makes."),
+                el("li", "Point at a board function to see what it does."),
+                el("li", "It puts MicroBlood on a new board for you."),
+                el("li", "It tells you when there is a new version, and updates when you say so."),
+            ])),
+            el("p", "Prefer your own editor? ${code("microblood.py run")} does the same from a terminal."),
+        ])),
+        "<img src=\"editor.png\" alt=\"The MicroBlood editor running a program that breathes in six shades of red\" loading=\"lazy\">\n",
+    ]))
+}
+
+/// The blood that runs down from the red part of the page.
+fn drips() -> str {
+    let shapes: Vec<str> = []
+    for i in 0u32..26 {
+        let k = i.to_f32()
+        let h = std.f32.fract(std.f32.sin(k * 17.3 + 4.0) * 917.0)
+        let g = std.f32.fract(std.f32.sin(k * 7.1 + 1.0) * 531.0)
+        let x = ((k + 0.2 + 0.6 * g) * 1440.0 / 26.0).to_i32()
+        let long = (8.0 + 92.0 * h * h).to_i32()
+        let r = (4.0 + 5.0 * g).to_i32()
+        shapes.push("<rect x=\"${x - r}\" y=\"-20\" width=\"${2 * r}\" height=\"${long + 20}\"/><circle cx=\"$x\" cy=\"$long\" r=\"${r + 2}\"/>")
+    }
+    "<svg class=\"drips\" viewBox=\"0 0 1440 120\" preserveAspectRatio=\"xMidYMin slice\" aria-hidden=\"true\">${all(shapes)}</svg>\n"
+}
+
+fn get() -> str {
+    let clone = "git clone https://github.com/{{repo}} microblood"
+    with("section", "id=\"get\" class=\"get-it\"", all([
+        el("h2", "Get it"),
+        el("ol", all([
+            el("li", all([
+                el("h3", "Install the tools"),
+                with("div", "class=\"systems\"", all([
+                    "<input type=\"radio\" name=\"system\" id=\"arch\" checked><label for=\"arch\">Arch</label>\n",
+                    "<input type=\"radio\" name=\"system\" id=\"ubuntu\"><label for=\"ubuntu\">Ubuntu</label>\n",
+                    "<input type=\"radio\" name=\"system\" id=\"mac\"><label for=\"mac\">Mac</label>\n",
+                    with("div", "class=\"arch\"", commands(["sudo pacman -S git clang lld python-pyserial pyside6"])),
+                    with("div", "class=\"ubuntu\"", commands([
+                        "sudo apt install git clang lld python3-serial python3-venv"
+                        "python3 -m venv --system-site-packages ~/.microblood"
+                        "~/.microblood/bin/pip install PySide6"
+                    ])),
+                    with("div", "class=\"mac\"", all([
+                        commands(["brew install llvm lld", "python3 -m venv ~/.microblood", "~/.microblood/bin/pip install pyserial PySide6"]),
+                        el("p", "Nobody has tried it on a Mac yet. Windows hasn't been tried either."),
+                    ])),
+                ])),
+            ])),
+            el("li", all([
+                el("h3", "Download MicroBlood and open the editor"),
+                with("div", "class=\"arch-start\"", commands([clone.clone(), "cd microblood", "python3 editor.py"])),
+                with("div", "class=\"other-start\"", commands([clone.clone(), "cd microblood", "~/.microblood/bin/python editor.py"])),
+                el("p", "If Blood or anything else is missing, the editor tells you and helps you install it."),
+            ])),
+            el("li", all([
+                el("h3", "Put it on your board"),
+                el("p", "Open the <b>⋯</b> menu, choose <b>Put MicroBlood on a board</b> and pick yours. This replaces what is on the board now, so copy your files first."),
+            ])),
+            el("li", all([
+                el("h3", "Press Ctrl+S"),
+                el("p", "The first program blinks the light. Put a finger on the chip: it blinks faster as it warms up."),
+            ])),
+        ])),
+    ]))
+}
+
+fn board(name: str, state: str, light: str) -> str { el("tr", "<th scope=\"row\">$name</th><td>$state</td><td>$light</td>") }
+
+fn boards() -> str {
+    let asks = "Built, not confirmed yet"
+    with("section", "id=\"boards\" class=\"boards\"", all([
+        el("h2", "Boards"),
+        with("div", "class=\"scroll\"", el("table", all([
+            el("thead", el("tr", "<th scope=\"col\">Board</th><th scope=\"col\">Does it work?</th><th scope=\"col\">Its light</th>")),
+            el("tbody", all([
+                board("Raspberry Pi Pico", "Yes", "Green"),
+                board("Seeed XIAO RP2040", "Yes", "Any colour"),
+                board("Raspberry Pi Pico W", asks, "Green"),
+                board("Raspberry Pi Pico 2", asks, "Green"),
+                board("Raspberry Pi Pico 2 W", asks, "Green"),
+            ])),
+        ]))),
+        el("p", "Have one of the last three? ${link("https://github.com/{{repo}}/issues", "Tell us if it works")}."),
+        el("h3", "Not there yet"),
+        el("p", "I2C, SPI, Wi-Fi and Bluetooth, so no small screens for now. A program and its data share 176 KB. Blood itself is young and changes often."),
+    ]))
+}
+
+fn foot() -> str {
+    el("footer", all([
+        el("p", "MicroBlood is free under the MIT licence. ${link("https://github.com/{{repo}}", "Source on GitHub")}"),
+        el("p", "Blood writes this page and draws the board at the top. ${link("https://github.com/{{repo}}/tree/HEAD/site", "See how")}"),
+    ]))
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let body = all([hero(), el("main", all([trailer(), trouble(), editor(), get(), drips(), boards()])), foot()])
+        std.sys.Stdio.write_out("<!DOCTYPE html>\n<html lang=\"en\" id=\"top\">\n${el("head", head())}${el("body", body)}</html>\n")?
+    }
+}

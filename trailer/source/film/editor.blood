@@ -1,0 +1,123 @@
+/// The editor, drawn the way the real one looks.
+namespace film
+
+pub struct Screen {
+    pub lines: Vec<str>
+    /// The number of the first line shown.
+    pub first: u64
+    /// The row with the caret, and how many letters stand before it.
+    pub focus: u64
+    pub caret: u64
+    /// A row with a mistake in it, or -1.
+    pub wrong: i64
+    /// The row whose colour shows as a dot, or -1.
+    pub tinted: i64
+    pub tint: Rgb
+    pub prints: u64
+    pub status: str
+    pub status_color: Rgb
+    /// 1 just after Run was pressed, then down to 0.
+    pub press: f32
+    pub waiting: bool
+}
+
+fn gold() -> Rgb { rgb(232.0, 184.0, 114.0) }
+fn clay() -> Rgb { rgb(224.0, 166.0, 144.0) }
+fn dusk() -> Rgb { rgb(217.0, 143.0, 159.0) }
+fn soft() -> Rgb { rgb(255.0, 107.0, 127.0) }
+fn rose() -> Rgb { rgb(244.0, 201.0, 207.0) }
+fn alarm() -> Rgb { rgb(255.0, 154.0, 168.0) }
+
+/// A box with round corners.
+fn Canvas.round(mut c: Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, col: Rgb) {
+    for py in pixel(y, H)..pixel(std.f32.ceil(y + h), H) {
+        let dy = std.f32.max(std.f32.abs(py.to_f32() + 0.5 - y - h / 2.0) - h / 2.0 + r, 0.0)
+        for px in pixel(x, W)..pixel(std.f32.ceil(x + w), W) {
+            let dx = std.f32.max(std.f32.abs(px.to_f32() + 0.5 - x - w / 2.0) - w / 2.0 + r, 0.0)
+            let k = if dx == 0.0 || dy == 0.0 { 1.0 } else { clamp01(r + 0.5 - std.f32.hypot(dx, dy)) }
+            if k > 0.0 { c.mix(px, py, col, k) }
+        }
+    }
+}
+
+fn is_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+fn is_word(b: u8) -> bool { is_digit(b) || b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
+
+fn word_color(word: str, called: bool) -> Rgb {
+    let b = word.byte(0)
+    match word {
+        "namespace" | "const" | "fn" | "needs" | "while" | "true" => soft()
+        "u32" => dusk()
+        _ => if is_digit(b) { gold() } else if b >= 65 && b <= 90 { dusk() } else if called { rose() } else { paper() }
+    }
+}
+
+/// Sets a line of code in the editor's colours. `a` fades it.
+fn code_row(mut c: Canvas, k: Kit, line: str, x: f32, y: f32, size: f32, a: f32) fails { text.font.Error } {
+    let i: u64 = 0
+    while i < line.len() {
+        let from = i
+        let b = line.byte(i)
+        let col = paper()
+        i += 1
+        if b == 34 {
+            while i < line.len() && line.byte(i) != 34 { i += 1 }
+            if i < line.len() { i += 1 }
+            col = clay()
+        } else if is_word(b) {
+            while i < line.len() && is_word(line.byte(i)) { i += 1 }
+            col = word_color(line[from..i], i < line.len() && line.byte(i) == 40)
+        }
+        if b != 32 { c.text(k.code, line[from..i], x + from.to_f32() * k.code.advance * size, y, size, col, a)? }
+    }
+}
+
+fn Canvas.editor(mut c: Canvas, k: Kit, s: Screen, x: f32, y: f32, edge: f32, blink: bool) fails { text.font.Error } {
+    let size: f32 = 34.0
+    let wide = k.code.advance * size
+    c.round(x - 3.0, y - 3.0, 986.0, 666.0, 17.0, rgb(62.0 + 158.0 * edge, 24.0 + 7.0 * edge, 32.0 + 26.0 * edge))
+    c.round(x, y, 980.0, 660.0, 14.0, rgb(11.0, 9.0, 9.0))
+
+    // The program, the board, Stop, Run and the menu.
+    c.text(k.small, "breathe", x + 28.0, y + 49.0, 28.0, paper(), 1.0)?
+    for i in 0u32..15 {
+        let u = i.to_f32() - 7.0
+        c.dot(x + 192.0 + u, y + 43.0 - std.f32.abs(u), 1.6, paper())
+    }
+    c.dot(x + 236.0, y + 40.0, 8.0, red())
+    c.text(k.small, "XIAO RP2040", x + 256.0, y + 48.0, 22.0, dim(), 1.0)?
+    c.text(k.small, "Stop", x + 660.0, y + 48.0, 24.0, paper(), 1.0)?
+    let grow = 5.0 * s.press
+    c.round(x + 754.0 - grow, y + 15.0 - grow, 140.0 + 2.0 * grow, 48.0 + 2.0 * grow, 14.0, rgb(220.0 + 35.0 * s.press, 31.0 + 90.0 * s.press, 58.0 + 90.0 * s.press))
+    if s.waiting { for i in 0u32..3 { c.dot(x + 812.0 + i.to_f32() * 12.0, y + 40.0, 3.0, paper()) } }
+    else { c.text(k.small, "Run", x + 798.0, y + 48.0, 25.0, paper(), 1.0)? }
+    for i in 0u32..3 { c.dot(x + 926.0 + i.to_f32() * 10.0, y + 40.0, 2.4, paper()) }
+
+    // The code.
+    c.round(x + 14.0, y + 78.0, 952.0, 430.0, 14.0, rgb(21.0, 17.0, 18.0))
+    for i in 0..s.lines.len() {
+        let ly = y + 129.0 + i.to_f32() * 49.0
+        let row = i.to_i64()
+        let left = x + 92.0
+        if i == s.focus { c.rect(x + 80.0, ly - 35.0, 886.0, 49.0, rgb(28.0, 22.0, 24.0), 1.0) }
+        let number = "${s.first + i}"
+        let col = if row == s.wrong { red() } else if i == s.focus { paper() } else { rgb(92.0, 74.0, 78.0) }
+        c.text(k.code, number, x + 64.0 - k.code.width(number, size), ly, size, col, 1.0)?
+        if row == s.wrong {
+            c.rect(left + 8.0 * wide, ly - 31.0, 6.0 * wide, 42.0, rgb(61.0, 20.0, 29.0), 1.0)
+            for q in 0u32..123 { c.dot(left + 8.0 * wide + q.to_f32(), ly + 10.0 + 2.5 * std.f32.sin(q.to_f32() * 0.8), 1.7, red()) }
+        }
+        code_row(mut c, k, s.lines[i], left, ly, size, 1.0)?
+        if row == s.tinted {
+            let at = left + k.code.width(s.lines[i], size) + 36.0
+            c.dot(at, ly - 11.0, 16.5, rgb(90.0, 68.0, 72.0))
+            c.dot(at, ly - 11.0, 15.0, s.tint)
+        }
+        if i == s.focus && blink { c.rect(left + s.caret.to_f32() * wide, ly - 31.0, 3.0, 41.0, paper(), 1.0) }
+    }
+
+    // What it prints, and the line at the bottom.
+    c.rect(x + 14.0, y + 521.0, 952.0, 1.5, rgb(42.0, 33.0, 35.0), 1.0)
+    for i in 0..s.prints { c.text(k.code, "Breathing...", x + 28.0, y + 556.0 + i.to_f32() * 32.0, 26.0, paper(), 1.0)? }
+    c.text(k.code, s.status, x + 28.0, y + 638.0, 30.0, s.status_color, 1.0)?
+}

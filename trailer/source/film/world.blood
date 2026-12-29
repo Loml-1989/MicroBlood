@@ -1,0 +1,503 @@
+/// The 3D world, printed as dots.
+namespace film
+
+@derive(Copy)
+pub struct V3 { pub x: f32, pub y: f32, pub z: f32 }
+
+pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+priv fn add(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+priv fn sub(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+priv fn mul(a: V3, k: f32) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
+priv fn dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+priv fn len(a: V3) -> f32 { std.f32.sqrt(dot(a, a)) }
+priv fn norm(a: V3) -> V3 { mul(a, 1.0 / std.f32.max(len(a), 0.00001)) }
+priv fn cross(a: V3, b: V3) -> V3 { v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
+pub fn mixv(a: V3, b: V3, t: f32) -> V3 { add(a, mul(sub(b, a), t)) }
+
+pub enum Kind { Pico, Xiao }
+
+@derive(Copy)
+pub struct Board {
+    pub on: bool
+    pub xiao: bool
+    pub pos: V3
+    pub yaw: f32
+    pub pitch: f32
+    pub roll: f32
+    /// How far the blood has run through the lines, 0 to 1. Above 1, everything is full.
+    pub fill: f32
+    /// A brighter wave through the lines, 0 to 1. Negative is none.
+    pub wave: f32
+    pub light: Rgb
+    pub power: f32
+}
+
+pub fn Board.none() -> Board {
+    Board { on: false, xiao: false, pos: v3(0.0, 0.0, 0.0), yaw: 0.0, pitch: 0.0, roll: 0.0, fill: 0.0, wave: -1.0, light: rgb(0.0, 0.0, 0.0), power: 0.0 }
+}
+
+@derive(Copy)
+pub struct Drop { pub on: bool, pub pos: V3, pub r: f32, pub tip: f32 }
+
+@derive(Copy)
+pub struct World {
+    pub eye: V3
+    pub look: V3
+    pub zoom: f32
+    pub drop: Drop
+    pub a: Board
+    pub b: Board
+    /// Seconds since the drop hit. Negative is before.
+    pub splash: f32
+    /// Speed lines, 0 to 1, and how far they have moved.
+    pub rush: f32
+    pub travel: f32
+    /// Moves the whole picture sideways, in screen heights.
+    pub shift: f32
+}
+
+@derive(Copy)
+priv struct Pose { on: bool, xiao: bool, pos: V3, x: V3, y: V3, z: V3 }
+
+priv fn pose(b: Board) -> Pose {
+    let (sy, cy) = std.f32.sin_cos(b.yaw)
+    let (sp, cp) = std.f32.sin_cos(b.pitch)
+    let (sr, cr) = std.f32.sin_cos(b.roll)
+    // Turn about y, then tip about x, then z.
+    let x = v3(cr * cy + sr * sp * sy, sr * cp, -cr * sy + sr * sp * cy)
+    let y = v3(-sr * cy + cr * sp * sy, cr * cp, sr * sy + cr * sp * cy)
+    let z = v3(cp * sy, -sp, cp * cy)
+    Pose { on: b.on, xiao: b.xiao, pos: b.pos, x, y, z }
+}
+priv fn Pose.to_local(p: Pose, q: V3) -> V3 {
+    let d = sub(q, p.pos)
+    v3(dot(d, p.x), dot(d, p.y), dot(d, p.z))
+}
+priv fn Pose.to_world(p: Pose, q: V3) -> V3 { add(p.pos, add(mul(p.x, q.x), add(mul(p.y, q.y), mul(p.z, q.z)))) }
+
+priv fn half_w(xiao: bool) -> f32 { if xiao { 0.89 } else { 1.05 } }
+priv fn half_l(xiao: bool) -> f32 { if xiao { 1.065 } else { 2.55 } }
+priv fn chip_z(xiao: bool) -> f32 { if xiao { 0.195 } else { 0.02 } }
+priv fn light_at(xiao: bool) -> V3 { if xiao { v3(0.0, 0.18, 0.91) } else { v3(0.58, 0.10, -2.08) } }
+
+priv fn box3(p: V3, hx: f32, hy: f32, hz: f32, r: f32) -> f32 {
+    let x = std.f32.abs(p.x) - hx + r
+    let y = std.f32.abs(p.y) - hy + r
+    let z = std.f32.abs(p.z) - hz + r
+    let o = len(v3(std.f32.max(x, 0.0), std.f32.max(y, 0.0), std.f32.max(z, 0.0)))
+    o + std.f32.min(std.f32.max(x, std.f32.max(y, z)), 0.0) - r
+}
+
+/// A flat board with round corners.
+priv fn plate(p: V3, hx: f32, hy: f32, hz: f32, corner: f32) -> f32 {
+    let x = std.f32.abs(p.x) - hx + corner
+    let z = std.f32.abs(p.z) - hz + corner
+    let side = std.f32.hypot(std.f32.max(x, 0.0), std.f32.max(z, 0.0)) + std.f32.min(std.f32.max(x, z), 0.0) - corner
+    let up = std.f32.abs(p.y) - hy
+    std.f32.hypot(std.f32.max(side, 0.0), std.f32.max(up, 0.0)) + std.f32.min(std.f32.max(side, up), 0.0)
+}
+
+/// Distance to a XIAO RP2040, laid out like the real one: the metal cover in the middle, and on the edge
+/// across from the USB socket the NeoPixel between the two buttons. Parts as in `board_at`.
+priv fn xiao_at(p: V3) -> (f32, u32) {
+    let best = plate(p, 0.89, 0.06, 1.065, 0.20)
+    let part: u32 = 1
+    let cover = box3(v3(p.x, p.y - 0.12, p.z - 0.195), 0.605, 0.08, 0.52, 0.03)
+    if cover < best { best = cover
+        part = 2 }
+    let usb = box3(v3(p.x, p.y - 0.20, p.z + 0.857), 0.443, 0.16, 0.365, 0.13)
+    if usb < best { best = usb
+        part = 3 }
+    let q = v3(std.f32.abs(p.x) - 0.39, p.y, p.z - 0.91)
+    let body = box3(v3(q.x, q.y - 0.10, q.z), 0.155, 0.06, 0.12, 0.02)
+    let knob = std.f32.max(std.f32.hypot(q.x, q.z) - 0.075, std.f32.abs(q.y - 0.15) - 0.07)
+    let button = std.f32.min(body, knob)
+    if button < best { best = button
+        part = 4 }
+    let lamp = box3(v3(p.x, p.y - 0.11, p.z - 0.91), 0.135, 0.07, 0.125, 0.02)
+    if lamp < best { best = lamp
+        part = 5 }
+    (best, part)
+}
+
+/// How bright the top of a XIAO is at a point, and how much it glows: the gold pins with their holes, and the tiny user LEDs.
+priv fn xiao_print(p: V3) -> (f32, f32) {
+    let k = std.f32.round(p.z / 0.256)
+    let x = std.f32.abs(p.x)
+    if std.f32.abs(k) <= 3.0 && x > 0.62 {
+        let z = p.z - k * 0.256
+        if std.f32.hypot(x - 0.765, z) < 0.040 { return (0.05, 0.0) }
+        if std.f32.hypot(std.f32.max(0.765 - x, 0.0), z) < 0.095 { return (1.1, 0.25) }
+    }
+    if p.x < -0.52 && p.x > -0.64 && (std.f32.abs(p.z + 0.98) < 0.05 || std.f32.abs(p.z + 0.53) < 0.05) { return (0.8, 0.1) }
+    (0.20, 0.0)
+}
+
+/// Whether a point on the metal cover is part of the word XIAO printed there. It reads right with the socket at the top.
+priv fn xiao_name(p: V3) -> bool {
+    let rows: [str; 5] = ["#...#.###...#....##.", ".#.#...#...#.#..#..#", "..#....#..#...#.#..#", ".#.#...#..#####.#..#", "#...#.###.#...#..##."]
+    let col = (0.50 - p.x) / 0.05
+    let row = (p.z - 0.03) / 0.066
+    if col < 0.0 || row < 0.0 || col >= 20.0 || row >= 5.0 { return false }
+    rows[row.to_u64()].byte(col.to_u64()) == 35
+}
+
+/// Distance to a board, and which part: 1 board, 2 chip, 3 USB socket, 4 button, 5 light.
+priv fn board_at(q: Pose, w: V3) -> (f32, u32) {
+    let p = q.to_local(w)
+    let hw = half_w(q.xiao)
+    let hl = half_l(q.xiao)
+    let far = box3(p, hw + 0.1, 0.4, hl + 0.15, 0.0)
+    if far > 0.35 { return (far, 1) }
+    if q.xiao { return xiao_at(p) }
+    let best = box3(p, hw, 0.06, hl, 0.05)
+    let part: u32 = 1
+    let chip = box3(v3(p.x, p.y - 0.11, p.z - chip_z(false)), 0.35, 0.06, 0.35, 0.02)
+    if chip < best { best = chip
+        part = 2 }
+    let usb = box3(v3(p.x, p.y - 0.19, p.z + hl - 0.27), 0.42, 0.14, 0.36, 0.11)
+    if usb < best { best = usb
+        part = 3 }
+    let button = box3(v3(p.x - 0.35, p.y - 0.12, p.z + 1.375), 0.14, 0.07, 0.19, 0.03)
+    if button < best { best = button
+        part = 4 }
+    let l = light_at(false)
+    let lamp = box3(sub(p, l), 0.10, 0.05, 0.07, 0.02)
+    if lamp < best { best = lamp
+        part = 5 }
+    (best, part)
+}
+
+/// A drop: a ball with a cone that narrows to a point above it.
+priv fn drop_at(d: Drop, p: V3) -> f32 {
+    let x = std.f32.hypot(p.x - d.pos.x, p.z - d.pos.z)
+    let y = p.y - d.pos.y
+    let r2 = d.r * 0.05
+    let b = (d.r - r2) / d.tip
+    let a = std.f32.sqrt(1.0 - b * b)
+    let k = a * y - b * x
+    if k < 0.0 { std.f32.hypot(x, y) - d.r }
+    else if k > a * d.tip { std.f32.hypot(x, y - d.tip) - r2 }
+    else { x * a + y * b - d.r }
+}
+
+priv fn bead(i: u32, t: f32) -> V3 {
+    let k = i.to_f32()
+    let turn = k * 2.399963
+    let out = 1.7 + 1.5 * std.f32.fract(k * 0.618)
+    let up = 3.0 + 2.6 * std.f32.fract(k * 0.377)
+    v3(std.f32.cos(turn) * out * t, 0.2 + up * t - 4.9 * t * t, 0.02 + std.f32.sin(turn) * out * t)
+}
+
+/// Distance to the nearest thing. Parts: 1-5 board a, 11-15 board b, 20 blood.
+priv fn world_at(w: World, a: Pose, b: Pose, p: V3) -> (f32, u32) {
+    let best: f32 = 1000.0
+    let part: u32 = 0
+    if a.on {
+        let (d, k) = board_at(a, p)
+        best = d
+        part = k
+    }
+    if b.on {
+        let (d, k) = board_at(b, p)
+        if d < best { best = d
+            part = k + 10 }
+    }
+    if w.drop.on {
+        let d = drop_at(w.drop, p)
+        if d < best { best = d
+            part = 20 }
+    }
+    if w.splash >= 0.0 && w.splash < 1.3 {
+        // The puddle the drop leaves on the chip, then the beads it throws up.
+        let s = 0.62 * (1.0 - std.f32.smoothstep(0.35, 1.2, w.splash))
+        if s > 0.02 {
+            let q = v3(p.x, (p.y - 0.15) * 2.6, p.z - 0.02)
+            let d = (len(q) - s) / 2.6
+            if d < best { best = d
+                part = 20 }
+        }
+        if len(sub(p, v3(0.0, 0.8, 0.02))) < 3.6 {
+            for i in 0u32..13 {
+                let r = 0.13 * (1.0 - w.splash / 1.3) * (0.6 + 0.5 * std.f32.fract(i.to_f32() * 0.73))
+                let d = len(sub(p, bead(i, w.splash))) - r
+                if d < best { best = d
+                    part = 20 }
+            }
+        }
+    }
+    (best, part)
+}
+
+priv fn segment(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> (f32, f32) {
+    let dx = bx - ax
+    let dz = bz - az
+    let l2 = std.f32.max(dx * dx + dz * dz, 0.000001)
+    let h = clamp01(((px - ax) * dx + (pz - az) * dz) / l2)
+    (std.f32.hypot(px - ax - dx * h, pz - az - dz * h), h * std.f32.sqrt(l2))
+}
+
+/// The nearest copper line: its distance, and how far along from the chip it is, 0 to 1.
+priv fn line_at(px: f32, pz: f32) -> (f32, f32) {
+    let x = std.f32.abs(px)
+    let n: u32 = 10
+    let mid = (n.to_f32() - 1.0) / 2.0
+    let cz = chip_z(false)
+    let edge = half_w(false) - 0.10
+    let near: f32 = 10.0
+    let along: f32 = 0.0
+    for i in 0..n {
+        let k = i.to_f32() - mid
+        let a = cz + k * 0.066
+        let lane = 0.40 + (edge - 0.55) * (1.0 - std.f32.abs(k) / (mid + 0.7))
+        let z = k * 0.508 + 0.127
+        let l0 = lane - 0.32
+        let l1 = std.f32.abs(z - a)
+        let (d0, h0) = segment(x, pz, 0.32, a, lane, a)
+        let (d1, h1) = segment(x, pz, lane, a, lane, z)
+        let (d2, h2) = segment(x, pz, lane, z, edge, z)
+        if d0 < near { near = d0
+            along = h0 }
+        if d1 < near { near = d1
+            along = l0 + h1 }
+        if d2 < near { near = d2
+            along = l0 + l1 + h2 }
+    }
+    (near, along / 2.9)
+}
+
+/// How bright the top of a Pico is at a point, before the light falls on it, and how much it glows.
+priv fn print_on(b: Board, p: V3) -> (f32, f32) {
+    let hw = half_w(b.xiao)
+    let hl = half_l(b.xiao)
+    let n: f32 = 9.5
+    let k = std.f32.round(p.z / 0.254 - 0.5) + 0.5
+    if std.f32.abs(k) <= n && std.f32.abs(p.x) > hw - 0.17 {
+        let d = std.f32.hypot(std.f32.max(hw - 0.09 - std.f32.abs(p.x), 0.0), p.z - k * 0.254)
+        if d < 0.080 { return (1.1, if b.fill > 1.0 { 0.25 } else { 0.0 }) }
+    }
+    if std.f32.abs(p.z) > hl - 0.05 { return (0.3, 0.0) }
+    let (d, along) = line_at(p.x, p.z)
+    if d < 0.027 {
+        let glow = if along < b.fill { 0.60f32 } else { 0.0 }
+        let front = if b.fill <= 1.05 { std.f32.exp(-(along - b.fill) * (along - b.fill) * 300.0) } else { 0.0 }
+        let w = (along - b.wave) * 7.0
+        let wave = if b.wave >= 0.0 { std.f32.exp(-w * w) } else { 0.0 }
+        return (0.45, glow + 0.7 * front * clamp01(b.fill * 20.0) + 0.7 * wave)
+    }
+    (0.20, 0.0)
+}
+
+pub struct Dots { pub lum: Vec<f32>, pub glow: Vec<Rgb> }
+
+pub const PITCH: f32 = 5.0
+pub const ROW: f32 = 4.330127
+pub const COLS: u64 = 386
+pub const ROWS: u64 = 251
+
+pub fn Dots.new() -> Dots { Dots { lum: Vec.filled(COLS * ROWS, 0.0), glow: Vec.filled(COLS * ROWS, rgb(0.0, 0.0, 0.0)) } }
+
+pub fn dot_pos(col: u64, row: u64) -> (f32, f32) {
+    (col.to_f32() * PITCH + (if row % 2 == 1 { PITCH / 2.0 } else { 0.0f32 }), row.to_f32() * ROW)
+}
+
+@derive(Copy)
+pub struct Lens { eye: V3, f: V3, r: V3, u: V3, zoom: f32, shift: f32 }
+
+pub fn Lens.of(w: World) -> Lens {
+    let f = norm(sub(w.look, w.eye))
+    let r = norm(cross(v3(0.0, 1.0, 0.0), f))
+    Lens { eye: w.eye, f, r, u: cross(f, r), zoom: w.zoom, shift: w.shift }
+}
+
+/// Where a point lands on the screen, in pixels.
+pub fn Lens.project(l: Lens, p: V3) -> (f32, f32) {
+    let d = sub(p, l.eye)
+    let z = std.f32.max(dot(d, l.f), 0.01)
+    (960.0 + 540.0 * (l.shift + l.zoom * dot(d, l.r) / z), 540.0 - 540.0 * l.zoom * dot(d, l.u) / z)
+}
+
+/// The screen position of a board's light, and of its USB socket.
+pub fn Board.light_on_screen(b: Board, l: Lens) -> (f32, f32) { l.project(pose(b).to_world(light_at(b.xiao))) }
+pub fn Board.plug_on_screen(b: Board, l: Lens) -> (f32, f32) { l.project(pose(b).to_world(v3(0.0, 0.19, -half_l(b.xiao) - 0.05))) }
+
+/// Lets the light of board `a` colour the air around it, far beyond the board.
+pub fn Dots.aura(mut out: Dots, w: World, strength: f32) {
+    if strength <= 0.01 { return () }
+    let (cx, cy) = w.a.light_on_screen(Lens.of(w))
+    for row in 0..ROWS {
+        for col in 0..COLS {
+            let (sx, sy) = dot_pos(col, row)
+            let far = std.f32.hypot(sx - cx, sy - cy) / 330.0
+            let k = strength * 0.55 * std.f32.exp(-far * 1.25)
+            if k > 0.01 {
+                let i = row * COLS + col
+                let g = out.glow[i]
+                out.glow[i] = rgb(g.r + w.a.light.r * k, g.g + w.a.light.g * k, g.b + w.a.light.b * k)
+            }
+        }
+    }
+}
+
+pub fn Dots.shoot(mut out: Dots, w: World) {
+    let l = Lens.of(w)
+    let a = pose(w.a)
+    let b = pose(w.b)
+    let key = norm(v3(-0.5, 0.85, -0.55))
+    let lamps: [(Board, bool); 2] = [(w.a, w.a.on), (w.b, w.b.on)]
+    for row in 0..ROWS {
+        for col in 0..COLS {
+            let (sx, sy) = dot_pos(col, row)
+            let nx = (sx - 960.0) / 540.0 - l.shift
+            let ny = (540.0 - sy) / 540.0
+            let dir = norm(add(mul(l.f, l.zoom), add(mul(l.r, nx), mul(l.u, ny))))
+            let t: f32 = 0.5
+            let part: u32 = 0
+            let steps: u32 = 0
+            let miss: f32 = 1.0
+            while steps < 64 && t < 40.0 {
+                let (d, k) = world_at(w, a, b, add(l.eye, mul(dir, t)))
+                if d < 0.0015 * t { part = k
+                    steps = 64 }
+                else { if t > 1.0 { miss = std.f32.min(miss, d / t) }
+                    t += d * 0.95
+                    steps += 1 }
+            }
+            let lum: f32 = 0.0
+            let glow = rgb(0.0, 0.0, 0.0)
+            if part > 0 {
+                let p = add(l.eye, mul(dir, t))
+                let e: f32 = 0.004
+                let (d0, _k0) = world_at(w, a, b, p)
+                let (dx, _k1) = world_at(w, a, b, v3(p.x + e, p.y, p.z))
+                let (dy, _k2) = world_at(w, a, b, v3(p.x, p.y + e, p.z))
+                let (dz, _k3) = world_at(w, a, b, v3(p.x, p.y, p.z + e))
+                let n = norm(v3(dx - d0, dy - d0, dz - d0))
+                let diff = std.f32.max(dot(n, key), 0.0)
+                let half = norm(sub(key, dir))
+                let shine = std.f32.max(dot(n, half), 0.0)
+                let rim = std.f32.pow(1.0 - std.f32.max(-dot(n, dir), 0.0), 3.0)
+                if part == 20 {
+                    lum = 0.10 + 0.62 * diff + 1.1 * std.f32.pow(shine, 60.0) + 0.35 * rim
+                } else {
+                    let second = part > 10
+                    let board = if second { w.b } else { w.a }
+                    let q = (if second { b } else { a }).to_local(p)
+                    match part % 10 {
+                        1 => {
+                            if q.y > 0.045 {
+                                let (tint, shines) = if board.xiao { xiao_print(q) } else { print_on(board, q) }
+                                lum = tint * (0.18 + 0.62 * diff) + 0.12 * rim + shines
+                            } else { lum = 0.10 + 0.22 * diff + 0.2 * rim }
+                        }
+                        2 if board.xiao => {
+                            // Bare metal. New code runs over it, from the cable to the light.
+                            lum = 0.20 + 0.34 * diff + 0.5 * std.f32.pow(shine, 14.0) + 0.3 * rim
+                            if q.y > 0.195 && xiao_name(q) { lum = 0.95 }
+                            if board.wave >= 0.0 {
+                                let k = (q.z + 0.5 - board.wave * 1.6) * 5.0
+                                lum += 0.8 * std.f32.exp(-k * k)
+                            }
+                        }
+                        2 => {
+                            let r = std.f32.max(std.f32.abs(q.x), std.f32.abs(q.z - chip_z(board.xiao)))
+                            lum = 0.06 + 0.16 * diff + 0.55 * std.f32.pow(shine, 24.0) + 0.3 * rim
+                            if board.fill > 0.0 && r > 0.30 { lum += 0.4 }
+                        }
+                        3 => {
+                            lum = 0.16 + 0.50 * diff + 0.9 * std.f32.pow(shine, 30.0) + 0.35 * rim
+                            if q.z < -half_l(board.xiao) - 0.07 && std.f32.abs(q.x) < 0.33 && std.f32.abs(q.y - 0.19) < 0.075 { lum = 0.05 }
+                        }
+                        4 => { lum = 0.25 + 0.55 * diff + 0.5 * std.f32.pow(shine, 30.0) }
+                        _ => {
+                            lum = 0.25 + 0.3 * diff
+                            glow = rgb(board.light.r * board.power * 1.3, board.light.g * board.power * 1.3, board.light.b * board.power * 1.3)
+                        }
+                    }
+                }
+                lum *= std.f32.exp(-std.f32.max(t - 14.0, 0.0) * 0.06)
+            }
+            if part == 0 {
+                let reach = PITCH / 540.0 / l.zoom
+                if miss < reach { lum = 0.26 * (1.0 - miss / reach) }
+            }
+            if w.rush > 0.0 && part == 0 {
+                let h = std.f32.fract(std.f32.sin(col.to_f32() * 12.9898) * 43758.547)
+                let v = std.f32.fract((sy + w.travel * (0.6 + h)) / (500.0 + 900.0 * h) + h * 7.0)
+                if h > 0.72 { lum += w.rush * 0.5 * std.f32.smoothstep(0.75, 1.0, v) }
+            }
+            let i = row * COLS + col
+            out.lum[i] = lum
+            out.glow[i] = glow
+        }
+    }
+    for (board, on) in lamps {
+        if on && board.power > 0.01 {
+            let (cx, cy) = board.light_on_screen(l)
+            for row in 0..ROWS {
+                for col in 0..COLS {
+                    let (sx, sy) = dot_pos(col, row)
+                    let d2 = ((sx - cx) * (sx - cx) + (sy - cy) * (sy - cy)) / 9000.0
+                    if d2 < 7.0 {
+                        let k = board.power * (0.65 * std.f32.exp(-d2 * 3.0) + 0.22 * std.f32.exp(-d2 * 0.7))
+                        let i = row * COLS + col
+                        let g = out.glow[i]
+                        out.glow[i] = rgb(g.r + board.light.r * k, g.g + board.light.g * k, g.b + board.light.b * k)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The ink for a brightness: dried, dark, fresh, then the shine on top.
+priv fn ink(l: f32) -> Rgb {
+    let stops: [(f32, Rgb); 5] = [
+        (0.0f32, rgb(40.0, 9.0, 15.0)), (0.32, rgb(122.0, 17.0, 36.0)), (0.66, rgb(224.0, 32.0, 58.0)),
+        (0.95, rgb(255.0, 112.0, 124.0)), (1.25, rgb(255.0, 244.0, 240.0)),
+    ]
+    for i in 1..stops.len() {
+        let (x1, c1) = stops[i]
+        if l < x1 || i + 1 == stops.len() {
+            let (x0, c0) = stops[i - 1]
+            let t = clamp01((l - x0) / (x1 - x0))
+            return rgb(c0.r + (c1.r - c0.r) * t, c0.g + (c1.g - c0.g) * t, c0.b + (c1.b - c0.b) * t)
+        }
+    }
+    stops[0].1
+}
+
+pub fn Canvas.dot(mut c: Canvas, cx: f32, cy: f32, r: f32, col: Rgb) {
+    for py in pixel(cy - r, H)..pixel(cy + r + 1.5, H) {
+        for px in pixel(cx - r, W)..pixel(cx + r + 1.5, W) {
+            let dx = px.to_f32() + 0.5 - cx
+            let dy = py.to_f32() + 0.5 - cy
+            let k = clamp01(r + 0.5 - std.f32.sqrt(dx * dx + dy * dy))
+            if k > 0.0 { c.mix(px, py, col, k) }
+        }
+    }
+}
+
+pub fn Canvas.print(mut c: Canvas, d: Dots) {
+    for row in 0..ROWS {
+        for col in 0..COLS {
+            let i = row * COLS + col
+            let l = d.lum[i]
+            let g = d.glow[i]
+            let e = std.f32.max(g.r, std.f32.max(g.g, g.b)) / 255.0
+            let total = std.f32.max(l, e)
+            if total > 0.025 {
+                let base = ink(l)
+                let k = clamp01(e * 1.6)
+                let hot = clamp01(clamp01(e - 0.85) * 1.6) * 0.55      // the middle stays coloured, never white
+                let m = 255.0 / std.f32.max(std.f32.max(g.r, std.f32.max(g.g, g.b)), 1.0)
+                let lamp = rgb(
+                    g.r * m + (255.0 - g.r * m) * clamp01(hot), g.g * m + (255.0 - g.g * m) * clamp01(hot),
+                    g.b * m + (255.0 - g.b * m) * clamp01(hot))
+                let col_out = rgb(base.r + (lamp.r - base.r) * k, base.g + (lamp.g - base.g) * k, base.b + (lamp.b - base.b) * k)
+                let (x, y) = dot_pos(col, row)
+                c.dot(x, y, PITCH * 0.60 * std.f32.sqrt(clamp01(total * 1.1 + 0.03)), col_out)
+            }
+        }
+    }
+}

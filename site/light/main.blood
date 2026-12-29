@@ -1,0 +1,418 @@
+/// A XIAO RP2040 made of dots, whose light does what the little program on the page says.
+/// The drawing comes from the trailer: see trailer/source/film/world.blood.
+namespace light
+
+
+@derive(Copy)
+pub struct Rgb { pub r: f32, pub g: f32, pub b: f32 }
+fn rgb(r: f32, g: f32, b: f32) -> Rgb { Rgb { r, g, b } }
+fn clamp01(x: f32) -> f32 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+fn pixel(x: f32, end: u64) -> u64 { if x <= 0.0 { 0 } else if x >= end.to_f32() { end } else { x.to_u64() } }
+
+@derive(Copy)
+pub struct V3 { pub x: f32, pub y: f32, pub z: f32 }
+
+pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+priv fn add(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+priv fn sub(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+priv fn mul(a: V3, k: f32) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
+priv fn dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+priv fn len(a: V3) -> f32 { std.f32.sqrt(dot(a, a)) }
+priv fn norm(a: V3) -> V3 { mul(a, 1.0 / std.f32.max(len(a), 0.00001)) }
+priv fn cross(a: V3, b: V3) -> V3 { v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
+
+priv fn box3(p: V3, hx: f32, hy: f32, hz: f32, r: f32) -> f32 {
+    let x = std.f32.abs(p.x) - hx + r
+    let y = std.f32.abs(p.y) - hy + r
+    let z = std.f32.abs(p.z) - hz + r
+    let o = len(v3(std.f32.max(x, 0.0), std.f32.max(y, 0.0), std.f32.max(z, 0.0)))
+    o + std.f32.min(std.f32.max(x, std.f32.max(y, z)), 0.0) - r
+}
+
+fn lamp_at() -> V3 { v3(0.0, 0.18, 0.91) }
+
+/// A flat board with round corners.
+priv fn plate(p: V3, hx: f32, hy: f32, hz: f32, corner: f32) -> f32 {
+    let x = std.f32.abs(p.x) - hx + corner
+    let z = std.f32.abs(p.z) - hz + corner
+    let side = std.f32.hypot(std.f32.max(x, 0.0), std.f32.max(z, 0.0)) + std.f32.min(std.f32.max(x, z), 0.0) - corner
+    let up = std.f32.abs(p.y) - hy
+    std.f32.hypot(std.f32.max(side, 0.0), std.f32.max(up, 0.0)) + std.f32.min(std.f32.max(side, up), 0.0)
+}
+
+/// Distance to a XIAO RP2040, laid out like the real one: the metal cover in the middle, and on the edge
+/// across from the USB socket the NeoPixel between the two buttons.
+/// Parts: 1 board, 2 cover, 3 USB socket, 4 buttons, 5 the NeoPixel.
+priv fn xiao_at(p: V3) -> (f32, u32) {
+    let best = plate(p, 0.89, 0.06, 1.065, 0.20)
+    let part: u32 = 1
+    let cover = box3(v3(p.x, p.y - 0.12, p.z - 0.195), 0.605, 0.08, 0.52, 0.03)
+    if cover < best { best = cover
+        part = 2 }
+    let usb = box3(v3(p.x, p.y - 0.20, p.z + 0.857), 0.443, 0.16, 0.365, 0.13)
+    if usb < best { best = usb
+        part = 3 }
+    let q = v3(std.f32.abs(p.x) - 0.39, p.y, p.z - 0.91)
+    let body = box3(v3(q.x, q.y - 0.10, q.z), 0.155, 0.06, 0.12, 0.02)
+    let knob = std.f32.max(std.f32.hypot(q.x, q.z) - 0.075, std.f32.abs(q.y - 0.15) - 0.07)
+    let button = std.f32.min(body, knob)
+    if button < best { best = button
+        part = 4 }
+    let lamp = box3(v3(p.x, p.y - 0.11, p.z - 0.91), 0.135, 0.07, 0.125, 0.02)
+    if lamp < best { best = lamp
+        part = 5 }
+    (best, part)
+}
+
+/// How bright the top of a XIAO is at a point, and how much it shines by itself: the gold pins with their holes, and the tiny user LEDs.
+priv fn xiao_print(p: V3) -> (f32, f32) {
+    let k = std.f32.round(p.z / 0.256)
+    let x = std.f32.abs(p.x)
+    if std.f32.abs(k) <= 3.0 && x > 0.62 {
+        let z = p.z - k * 0.256
+        if std.f32.hypot(x - 0.765, z) < 0.040 { return (0.05, 0.0) }
+        if std.f32.hypot(std.f32.max(0.765 - x, 0.0), z) < 0.095 { return (1.1, 0.25) }
+    }
+    if p.x < -0.52 && p.x > -0.64 && (std.f32.abs(p.z + 0.98) < 0.05 || std.f32.abs(p.z + 0.53) < 0.05) { return (0.8, 0.1) }
+    (0.20, 0.0)
+}
+
+/// Whether a point on the metal cover is part of the word XIAO printed there. It reads right with the socket at the top.
+priv fn xiao_name(p: V3) -> bool {
+    let rows: [str; 5] = ["#...#.###...#....##.", ".#.#...#...#.#..#..#", "..#....#..#...#.#..#", ".#.#...#..#####.#..#", "#...#.###.#...#..##."]
+    let col = (0.50 - p.x) / 0.05
+    let row = (p.z - 0.03) / 0.066
+    if col < 0.0 || row < 0.0 || col >= 20.0 || row >= 5.0 { return false }
+    rows[row.to_u64()].byte(col.to_u64()) == 35
+}
+
+/// The ink for a brightness: dried, dark, fresh, then the shine on top.
+priv fn ink(l: f32) -> Rgb {
+    let stops: [(f32, Rgb); 5] = [
+        (0.0f32, rgb(40.0, 9.0, 15.0)), (0.32, rgb(122.0, 17.0, 36.0)), (0.66, rgb(224.0, 32.0, 58.0)),
+        (0.95, rgb(255.0, 112.0, 124.0)), (1.25, rgb(255.0, 244.0, 240.0)),
+    ]
+    for i in 1..stops.len() {
+        let (x1, c1) = stops[i]
+        if l < x1 || i + 1 == stops.len() {
+            let (x0, c0) = stops[i - 1]
+            let t = clamp01((l - x0) / (x1 - x0))
+            return rgb(c0.r + (c1.r - c0.r) * t, c0.g + (c1.g - c0.g) * t, c0.b + (c1.b - c0.b) * t)
+        }
+    }
+    stops[0].1
+}
+
+
+/// One `breathe(red, green, blue)` and the line it stands on.
+@derive(Copy)
+pub struct Breath { line: u64, color: Rgb }
+
+pub struct Page {
+    w: u64, h: u64, pitch: f32
+    /// Where the middle of the board goes, and how big it is.
+    cx: f32, cy: f32, size: f32
+    turn: f32, tip: f32
+    cols: u64, rows: u64
+    /// The dots, without the light: brightness, and whether a dot is the light itself.
+    lum: Vec<f32>, lamp: Vec<bool>
+    lx: f32, ly: f32
+    fresh: bool
+    /// What the program does.
+    steps: Vec<Breath>
+    since: f64
+    now: u64, level: f32, color: Rgb
+}
+
+priv struct Lens { eye: V3, f: V3, r: V3, u: V3 }
+
+priv fn Page.lens(p: Page) -> Lens {
+    let near: f32 = 3.9
+    let eye = v3(-near * 0.72 * std.f32.sin(p.turn), near * (0.68 + p.tip), -near * 0.72 * std.f32.cos(p.turn))
+    let f = norm(mul(eye, -1.0))
+    let r = norm(cross(v3(0.0, 1.0, 0.0), f))
+    Lens { eye, f, r, u: cross(f, r) }
+}
+
+priv fn Page.dot_pos(p: Page, col: u64, row: u64) -> (f32, f32) {
+    (col.to_f32() * p.pitch + (if row % 2 == 1 { p.pitch / 2.0 } else { 0.0f32 }), row.to_f32() * p.pitch * 0.8660254)
+}
+
+/// Looks along one line of sight. Gives the brightness, and whether it ends at the light.
+priv fn look(l: Lens, dir: V3) -> (f32, bool) {
+    // Most lines pass the board at a distance.
+    let along = -dot(l.eye, dir)
+    let miss2 = dot(l.eye, l.eye) - along * along
+    if miss2 > 2.1 || along < 0.0 { return (0.0, false) }
+    let t = along - std.f32.sqrt(2.1 - miss2)
+    let part: u32 = 0
+    let steps: u32 = 0
+    while steps < 56 && t < along + 1.5 {
+        let (d, k) = xiao_at(add(l.eye, mul(dir, t)))
+        if d < 0.0015 * t { part = k
+            steps = 56 }
+        else { t += d * 0.95
+            steps += 1 }
+    }
+    if part == 0 { return (0.0, false) }
+    let key = norm(v3(0.6, 0.85, 0.45))
+    let p = add(l.eye, mul(dir, t))
+    let e: f32 = 0.004
+    let (d0, _k0) = xiao_at(p)
+    let (dx, _k1) = xiao_at(v3(p.x + e, p.y, p.z))
+    let (dy, _k2) = xiao_at(v3(p.x, p.y + e, p.z))
+    let (dz, _k3) = xiao_at(v3(p.x, p.y, p.z + e))
+    let n = norm(v3(dx - d0, dy - d0, dz - d0))
+    let diff = std.f32.max(dot(n, key), 0.0)
+    let shine = std.f32.max(dot(n, norm(sub(key, dir))), 0.0)
+    let rim = std.f32.pow(1.0 - std.f32.max(-dot(n, dir), 0.0), 3.0)
+    let lum = match part {
+        1 => {
+            if p.y > 0.045 {
+                let (tint, shines) = xiao_print(p)
+                tint * (0.18 + 0.62 * diff) + 0.12 * rim + shines
+            } else { 0.10 + 0.22 * diff + 0.2 * rim }
+        }
+        2 => {
+            if p.y > 0.195 && xiao_name(p) { 0.95 } else { 0.20 + 0.34 * diff + 0.5 * std.f32.pow(shine, 14.0) + 0.3 * rim }
+        }
+        3 => {
+            if p.z < -1.18 && std.f32.abs(p.x) < 0.34 && std.f32.abs(p.y - 0.20) < 0.085 { 0.05 }
+            else { 0.16 + 0.50 * diff + 0.22 * std.f32.pow(shine, 14.0) + 0.35 * rim }
+        }
+        4 => 0.25 + 0.55 * diff + 0.5 * std.f32.pow(shine, 30.0)
+        _ => 0.25 + 0.3 * diff
+    }
+    (lum, part == 5)
+}
+
+/// Draws the board without its light. Only needed when the view changes.
+priv fn Page.shoot(mut p: Page) {
+    let l = p.lens()
+    let zoom: f32 = 3.0
+    for row in 0..p.rows {
+        for col in 0..p.cols {
+            let (sx, sy) = p.dot_pos(col, row)
+            let nx = (sx - p.cx) / p.size
+            let ny = (p.cy - sy) / p.size
+            let i = row * p.cols + col
+            let (lum, lamp) = if nx * nx + ny * ny > 1.7 { (0.0f32, false) } else { look(l, norm(add(mul(l.f, zoom), add(mul(l.r, nx), mul(l.u, ny))))) }
+            p.lum[i] = lum
+            p.lamp[i] = lamp
+        }
+    }
+    let d = sub(lamp_at(), l.eye)
+    let z = dot(d, l.f)
+    p.lx = p.cx + p.size * zoom * dot(d, l.r) / z
+    p.ly = p.cy - p.size * zoom * dot(d, l.u) / z
+    p.fresh = false
+}
+
+/// Puts a round dot in the picture. Dots never overlap, so there is nothing to mix with.
+priv fn put(mut out: [u8], w: u64, h: u64, cx: f32, cy: f32, r: f32, col: Rgb) {
+    for y in pixel(cy - r, h)..pixel(cy + r + 1.0, h) {
+        for x in pixel(cx - r, w)..pixel(cx + r + 1.0, w) {
+            let dx = x.to_f32() + 0.5 - cx
+            let dy = y.to_f32() + 0.5 - cy
+            let k = clamp01(r + 0.5 - std.f32.sqrt(dx * dx + dy * dy))
+            if k > 0.0 {
+                let i = (y * w + x) * 4
+                out[i] = col.r.to_u8()
+                out[i + 1] = col.g.to_u8()
+                out[i + 2] = col.b.to_u8()
+                out[i + 3] = (k * 255.0).to_u8()
+            }
+        }
+    }
+}
+
+priv fn Page.draw(p: Page, mut out: [u8]) {
+    for i in 0..out.len() { out[i] = 0 }
+    let c = p.color
+    let most = std.f32.max(std.f32.max(c.r, std.f32.max(c.g, c.b)), 1.0)
+    let power = p.level * 1.9 * most / 255.0
+    let far = p.size * 0.62
+    for row in 0..p.rows {
+        for col in 0..p.cols {
+            let i = row * p.cols + col
+            let (x, y) = p.dot_pos(col, row)
+            let l = p.lum[i]
+            // The light itself, the glow around it, and what it does to the air.
+            let d = std.f32.hypot(x - p.lx, y - p.ly) / far
+            let e = power * ((if p.lamp[i] { 1.3f32 } else { 0.0 }) + 0.65 * std.f32.exp(-d * d * 34.0) + 0.22 * std.f32.exp(-d * d * 8.0) + 0.26 * std.f32.exp(-d * 1.25)) * most / 255.0
+            let total = std.f32.max(l, e)
+            if total > 0.03 {
+                let base = ink(l)
+                let k = clamp01(e * 1.6)
+                let hot = clamp01(clamp01(e - 0.85) * 1.6) * 0.55
+                let m = 255.0 / most
+                let lamp = rgb(c.r * m + (255.0 - c.r * m) * hot, c.g * m + (255.0 - c.g * m) * hot, c.b * m + (255.0 - c.b * m) * hot)
+                let mixed = rgb(base.r + (lamp.r - base.r) * k, base.g + (lamp.g - base.g) * k, base.b + (lamp.b - base.b) * k)
+                put(mut out, p.w, p.h, x, y, p.pitch * 0.58 * std.f32.sqrt(clamp01(total * 1.1 + 0.03)), mixed)
+            }
+        }
+    }
+}
+
+// ---- The little program ----
+
+fn is_word(b: u8) -> bool { (b >= 48 && b <= 57) || b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
+
+/// Reads `red, green, blue`.
+fn three(text: str) -> Option<Rgb> {
+    let parts = text.split(",")
+    if parts.len() != 3 { return .None }
+    let out: Vec<f32> = []
+    for part in parts {
+        let digits = part.trim()
+        if digits.len() == 0 || digits.len() > 3 { return .None }
+        let n: f32 = 0.0
+        for ch in digits.chars() {
+            if ch < 48 || ch > 57 { return .None }
+            n = n * 10.0 + (ch - 48).to_f32()
+        }
+        if n > 255.0 { return .None }
+        out.push(n)
+    }
+    .Some(rgb(out[0], out[1], out[2]))
+}
+
+/// The name in front of `(`, or nothing.
+fn called(line: str) -> str {
+    let n: u64 = 0
+    while n < line.len() && is_word(line.byte(n)) { n += 1 }
+    if n > 0 && n < line.len() && line.byte(n) == 40 { line[0..n].clone() } else { "" }
+}
+
+/// Reads a program of `breathe` lines. Gives the steps, or what is wrong in the words the real editor uses.
+fn read_program(text: str) -> Result<Vec<Breath>, str> {
+    let steps: Vec<Breath> = []
+    let open: i64 = 0
+    let number: u64 = 0
+    for whole in text.split("\n") {
+        number += 1
+        let line: str = whole.split("//")[0].trim().clone()
+        if line.len() == 0 { }
+        else if line == "while true {" { open += 1 }
+        else if line == "}" {
+            open -= 1
+            if open < 0 { return .Err("Line $number: this } has no { before it") }
+        }
+        else if line.starts_with("breathe(") && line.ends_with(")") {
+            let .Some(color) = three(line[8..line.len() - 1]) else {
+                return .Err("Line $number: breathe needs three numbers from 0 to 255")
+            }
+            steps.push(Breath { line: number, color })
+        }
+        else {
+            let name = called(line)
+            if name.starts_with("br") { return .Err("Line $number: $name is not bound; did you mean breathe?") }
+            return .Err("Line $number: this page only knows breathe(red, green, blue). Your board knows the rest of Blood.")
+        }
+    }
+    if open > 0 { return .Err("Line $number: a } is missing") }
+    .Ok(steps)
+}
+
+// ---- What the page calls ----
+
+@export("light_open")
+pub fn light_open() -> u64 {
+    std.hot.box_new<Page>(Page {
+        w: 0, h: 0, pitch: 7.0, cx: 0.0, cy: 0.0, size: 1.0, turn: 0.0, tip: 0.0, cols: 0, rows: 0, lum: [], lamp: [],
+        lx: 0.0, ly: 0.0, fresh: true, steps: [], since: 0.0, now: 0, level: 0.0, color: rgb(255.0, 0.0, 0.0),
+    })
+}
+
+@export("light_view")
+pub fn light_view(handle: u64, w: u32, h: u32, pitch: f32, cx: f32, cy: f32, size: f32, turn: f32, tip: f32) {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return () }
+    p.w = w.to_u64()
+    p.h = h.to_u64()
+    p.pitch = pitch
+    p.cx = cx
+    p.cy = cy
+    p.size = size
+    p.turn = turn
+    p.tip = tip
+    p.cols = (w.to_f32() / pitch).to_u64() + 1
+    p.rows = (h.to_f32() / (pitch * 0.8660254)).to_u64() + 1
+    if p.lum.len() != p.cols * p.rows {
+        p.lum = Vec.filled(p.cols * p.rows, 0.0)
+        p.lamp = Vec.filled(p.cols * p.rows, false)
+    }
+    p.fresh = true
+    std.hot.box_put<Page>(handle, move p)
+}
+
+/// Runs a new program, if it has no mistakes. Else the old one goes on, and `why` gets the reason. Gives its length.
+@export("light_program")
+pub fn light_program(handle: u64, text: [u8], ms: f64, run: bool, mut why: [u8]) -> u32 {
+    let code = std.text.from_utf8_slice(text) catch { _ => return 0 }
+    match read_program(code) {
+        .Ok(steps) => {
+            if run {
+                let .Some(p) = std.hot.try_box_take<Page>(handle) else { return 0 }
+                p.steps = steps
+                p.since = ms
+                std.hot.box_put<Page>(handle, move p)
+            }
+            0
+        }
+        .Err(words) => {
+            let n: u64 = 0
+            while n < words.len() && n < why.len() {
+                why[n] = words.byte(n)
+                n += 1
+            }
+            n.to_u32()
+        }
+    }
+}
+
+/// The colour a line of code makes, as 0xRRGGBB. -1 if it makes none.
+@export("light_tint")
+pub fn light_tint(text: [u8]) -> i32 {
+    let code = std.text.from_utf8_slice(text) catch { _ => return -1 }
+    let line: str = code.split("//")[0].trim().clone()
+    if !line.starts_with("breathe(") || !line.ends_with(")") { return -1 }
+    match three(line[8..line.len() - 1]) {
+        .Some(c) => c.r.to_i32() * 65536 + c.g.to_i32() * 256 + c.b.to_i32()
+        .None => -1
+    }
+}
+
+/// Draws the board as it is at `ms`. `still` keeps the light steady for people who don't want motion.
+@export("light_frame")
+pub fn light_frame(handle: u64, ms: f64, still: bool, mut out: [u8]) {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return () }
+    if out.len() == p.w * p.h * 4 && p.w > 0 {
+        if p.fresh { p.shoot() }
+        p.level = 0.0
+        p.now = 0
+        if p.steps.len() > 0 {
+            // As in examples/breathe.blood: 200 steps of 12 ms, brightest in the middle.
+            let ran = std.f64.max(ms - p.since, 0.0) / 2400.0
+            let turn = ran.to_u64()
+            let step = p.steps[turn % p.steps.len()]
+            let part = (ran - turn.to_f64()).to_f32()
+            let level = 1.0 - std.f32.abs(2.0 * part - 1.0)
+            p.level = if still { 0.7 } else { level * level }
+            p.color = step.color
+            p.now = step.line
+        }
+        p.draw(mut out)
+    }
+    std.hot.box_put<Page>(handle, move p)
+}
+
+/// The line that runs right now, from 1. 0 if none.
+@export("light_now")
+pub fn light_now(handle: u64) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return 0 }
+    let line = p.now.to_u32()
+    std.hot.box_put<Page>(handle, move p)
+    line
+}
+
+pub fn main() { }

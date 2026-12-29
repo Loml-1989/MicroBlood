@@ -1,0 +1,28 @@
+/// The light on the board breathes: it fades in and out, each time in a darker shade of blood.
+/// Made for the NeoPixel on a XIAO RP2040. A Pico has a one-colour light, so there it only fades.
+namespace app
+
+/// One breath in one colour. Each part is 0 to 255.
+fn breathe(red: u32, green: u32, blue: u32) needs { pico.Pico } {
+    for step in 0u32..200 {
+        let level = if step < 100 { step } else { 200 - step }
+        let soft = level * level        // looks smoother to the eye than a straight line
+        pico.Pico.color(red * soft / 10000, green * soft / 10000, blue * soft / 10000)
+        pico.Pico.wait_ms(12)
+    }
+}
+
+fn run() needs { pico.Pico } {
+    // Only red: on a NeoPixel, a little green already looks orange and a little blue looks pink.
+    while true {
+        pico.Pico.print("Breathing...\n")
+        breathe(255, 0, 0)       // fresh
+        breathe(210, 0, 0)       // rich
+        breathe(165, 0, 0)       // deep
+        breathe(120, 0, 0)       // dark
+        breathe(80, 0, 0)        // dried
+        breathe(45, 0, 0)        // old
+    }
+}
+
+pub fn main() { provide { pico.Pico } { run() } }

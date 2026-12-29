@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en" id="top">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MicroBlood: press save, the board runs it</title>
+<meta name="description" content="Write a program in Blood, press save, and your Raspberry Pi Pico or XIAO RP2040 runs it about 0.3 seconds later.">
+<meta name="theme-color" content="#090909">
+<meta property="og:title" content="MicroBlood: press save, the board runs it">
+<meta property="og:description" content="Write a program in Blood, press save, and your Raspberry Pi Pico or XIAO RP2040 runs it about 0.3 seconds later.">
+<meta property="og:image" content="{{url}}/trailer.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<link rel="preload" href="fonts/martian-bold.woff2" as="font" type="font/woff2" crossorigin>
+<script src="page.js" defer></script>
+</head>
+<body><header class="hero"><canvas id="board" role="img" aria-label="A XIAO RP2040 whose light follows the program"></canvas>
+<nav aria-label="Page"><a class="name" href="#top"><img src="icon.svg" alt="" width="30" height="30">microblood</a>
+<span class="links"><a href="#get">Get it</a> <a href="#boards">Boards</a> <a href="https://github.com/{{repo}}">GitHub</a></span>
+</nav>
+<div class="say"><h1>Press save. The board runs it.</h1>
+<p>Write a program in <a href="https://github.com/anomalyco/blood">Blood</a>, and your Raspberry Pi Pico or XIAO RP2040 is running it about 0.3 seconds after you save. You flash the board once. After that, it only takes the USB cable.</p>
+<form class="try" id="try"><div class="bar"><b>breathe</b><span class="on">XIAO RP2040</span><button type="submit">Run</button></div>
+<div class="edit"><pre id="rows" aria-hidden="true"></pre><pre id="look" aria-hidden="true"></pre><textarea id="code" aria-label="Program" aria-describedby="line" rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off">while true {
+    breathe(255, 0, 0)
+    breathe(165, 0, 0)
+    breathe(80, 0, 0)
+}</textarea></div>
+<p id="line" role="status">Change a number, then press Run.</p>
+</form>
+<p class="links"><a class="get" href="#get">Get MicroBlood</a> <a href="#trailer">Watch the trailer, 36 seconds</a></p>
+</div>
+</header>
+<main><section id="trailer" class="trailer"><video controls preload="none" poster="trailer.jpg" width="1920" height="1080" src="trailer.mp4" aria-label="The MicroBlood trailer"></video>
+<p>36 seconds, with sound and a few bright flashes. The picture and the music are made by a Blood program too.</p>
+</section>
+<section class="trouble"><h2>When something goes wrong</h2>
+<dl><dt>You make a typo</dt>
+<dd><p>The editor marks it while you type. Code with a mistake is never sent, so the board keeps running the last version that worked.</p>
+<p class="error">Line 9: breath is not bound; did you mean breathe?</p>
+</dd>
+<dt>Your program gets stuck</dt>
+<dd><p>It has one of the chip's two cores to itself. The other one keeps listening, so you can fix the loop and save again. No unplugging.</p>
+</dd>
+<dt>Your program crashes</dt>
+<dd><p>The editor says why, and in which function. The board waits for your next save.</p>
+<p class="error">Crashed: division by zero in average.</p>
+</dd>
+<dt>You need the laptop for something else</dt>
+<dd><p>Choose <b>Keep on the board</b>. From then on the program starts whenever the board gets power.</p>
+</dd>
+</dl>
+</section>
+<section class="editor"><div class="words"><h2>A small editor comes with it</h2>
+<p>The window has your code, Run, Stop, and what the board prints.</p>
+<ul><li>A dot next to a line shows the colour it makes.</li>
+<li>Point at a board function to see what it does.</li>
+<li>It puts MicroBlood on a new board for you.</li>
+<li>It tells you when there is a new version, and updates when you say so.</li>
+</ul>
+<p>Prefer your own editor? <code>microblood.py run</code> does the same from a terminal.</p>
+</div>
+<img src="editor.png" alt="The MicroBlood editor running a program that breathes in six shades of red" loading="lazy">
+</section>
+<section id="get" class="get-it"><h2>Get it</h2>
+<ol><li><h3>Install the tools</h3>
+<div class="systems"><input type="radio" name="system" id="arch" checked><label for="arch">Arch</label>
+<input type="radio" name="system" id="ubuntu"><label for="ubuntu">Ubuntu</label>
+<input type="radio" name="system" id="mac"><label for="mac">Mac</label>
+<div class="arch"><div class="cmd"><pre tabindex="0">sudo pacman -S git clang lld python-pyserial pyside6</pre><button type="button" class="copy" hidden>Copy</button></div>
+</div>
+<div class="ubuntu"><div class="cmd"><pre tabindex="0">sudo apt install git clang lld python3-serial python3-venv
+python3 -m venv --system-site-packages ~/.microblood
+~/.microblood/bin/pip install PySide6</pre><button type="button" class="copy" hidden>Copy</button></div>
+</div>
+<div class="mac"><div class="cmd"><pre tabindex="0">brew install llvm lld
+python3 -m venv ~/.microblood
+~/.microblood/bin/pip install pyserial PySide6</pre><button type="button" class="copy" hidden>Copy</button></div>
+<p>Nobody has tried it on a Mac yet. Windows hasn't been tried either.</p>
+</div>
+</div>
+</li>
+<li><h3>Download MicroBlood and open the editor</h3>
+<div class="arch-start"><div class="cmd"><pre tabindex="0">git clone https://github.com/{{repo}} microblood
+cd microblood
+python3 editor.py</pre><button type="button" class="copy" hidden>Copy</button></div>
+</div>
+<div class="other-start"><div class="cmd"><pre tabindex="0">git clone https://github.com/{{repo}} microblood
+cd microblood
+~/.microblood/bin/python editor.py</pre><button type="button" class="copy" hidden>Copy</button></div>
+</div>
+<p>If Blood or anything else is missing, the editor tells you and helps you install it.</p>
+</li>
+<li><h3>Put it on your board</h3>
+<p>Open the <b>⋯</b> menu, choose <b>Put MicroBlood on a board</b> and pick yours. This replaces what is on the board now, so copy your files first.</p>
+</li>
+<li><h3>Press Ctrl+S</h3>
+<p>The first program blinks the light. Put a finger on the chip: it blinks faster as it warms up.</p>
+</li>
+</ol>
+</section>
+<svg class="drips" viewBox="0 0 1440 120" preserveAspectRatio="xMidYMin slice" aria-hidden="true"><rect x="30" y="-20" width="16" height="117"/><circle cx="38" cy="97" r="10"/><rect x="62" y="-20" width="8" height="52"/><circle cx="66" cy="32" r="6"/><rect x="126" y="-20" width="10" height="89"/><circle cx="131" cy="69" r="7"/><rect x="162" y="-20" width="2" height="117"/><circle cx="163" cy="97" r="3"/><rect x="222" y="-20" width="4" height="39"/><circle cx="224" cy="19" r="4"/><rect x="263" y="-20" width="0" height="46"/><circle cx="263" cy="26" r="2"/><rect x="337" y="-20" width="6" height="54"/><circle cx="340" cy="34" r="5"/><rect x="410" y="-20" width="12" height="116"/><circle cx="416" cy="96" r="8"/><rect x="454" y="-20" width="8" height="39"/><circle cx="458" cy="19" r="6"/><rect x="524" y="-20" width="14" height="62"/><circle cx="531" cy="42" r="9"/><rect x="583" y="-20" width="14" height="79"/><circle cx="590" cy="59" r="9"/><rect x="612" y="-20" width="6" height="45"/><circle cx="615" cy="25" r="5"/><rect x="670" y="-20" width="6" height="71"/><circle cx="673" cy="51" r="5"/><rect x="721" y="-20" width="4" height="50"/><circle cx="723" cy="30" r="4"/><rect x="773" y="-20" width="4" height="29"/><circle cx="775" cy="9" r="4"/><rect x="846" y="-20" width="10" height="92"/><circle cx="851" cy="72" r="7"/><rect x="915" y="-20" width="14" height="28"/><circle cx="922" cy="8" r="9"/><rect x="948" y="-20" width="8" height="58"/><circle cx="952" cy="38" r="6"/><rect x="1027" y="-20" width="16" height="51"/><circle cx="1035" cy="31" r="10"/><rect x="1055" y="-20" width="6" height="76"/><circle cx="1058" cy="56" r="5"/><rect x="1111" y="-20" width="6" height="38"/><circle cx="1114" cy="18" r="5"/><rect x="1152" y="-20" width="0" height="40"/><circle cx="1152" cy="20" r="2"/><rect x="1247" y="-20" width="14" height="59"/><circle cx="1254" cy="39" r="9"/><rect x="1307" y="-20" width="16" height="58"/><circle cx="1315" cy="38" r="10"/><rect x="1340" y="-20" width="8" height="33"/><circle cx="1344" cy="13" r="6"/><rect x="1417" y="-20" width="16" height="45"/><circle cx="1425" cy="25" r="10"/></svg>
+<section id="boards" class="boards"><h2>Boards</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Board</th><th scope="col">Does it work?</th><th scope="col">Its light</th></tr>
+</thead>
+<tbody><tr><th scope="row">Raspberry Pi Pico</th><td>Yes</td><td>Green</td></tr>
+<tr><th scope="row">Seeed XIAO RP2040</th><td>Yes</td><td>Any colour</td></tr>
+<tr><th scope="row">Raspberry Pi Pico W</th><td>Built, not confirmed yet</td><td>Green</td></tr>
+<tr><th scope="row">Raspberry Pi Pico 2</th><td>Built, not confirmed yet</td><td>Green</td></tr>
+<tr><th scope="row">Raspberry Pi Pico 2 W</th><td>Built, not confirmed yet</td><td>Green</td></tr>
+</tbody>
+</table>
+</div>
+<p>Have one of the last three? <a href="https://github.com/{{repo}}/issues">Tell us if it works</a>.</p>
+<h3>Not there yet</h3>
+<p>I2C, SPI, Wi-Fi and Bluetooth, so no small screens for now. A program and its data share 176 KB. Blood itself is young and changes often.</p>
+</section>
+</main>
+<footer><p>MicroBlood is free under the MIT licence. <a href="https://github.com/{{repo}}">Source on GitHub</a></p>
+<p>Blood writes this page and draws the board at the top. <a href="https://github.com/{{repo}}/tree/HEAD/site">See how</a></p>
+</footer>
+</body>
+</html>

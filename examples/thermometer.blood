@@ -1,0 +1,18 @@
+/// Shows the chip's temperature as a moving graph. Put your finger on the chip and watch it rise.
+namespace app
+
+fn run() needs { pico.Pico } {
+    while true {
+        let total = 0.0f64
+        for _i in 0..50 {
+            total += pico.Pico.temperature()
+            pico.Pico.wait_ms(10)
+        }
+        let tenths = (total / 5.0).to_i64()
+        let bar: str = ""
+        for _i in 0..tenths / 10 { bar.push("#") }
+        pico.Pico.print("${tenths / 10}.${tenths % 10} °C $bar\n")
+    }
+}
+
+pub fn main() { provide { pico.Pico } { run() } }

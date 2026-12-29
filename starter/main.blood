@@ -1,0 +1,16 @@
+/// Change something here and save. The Pico runs it about a second later.
+namespace app
+
+fn run() needs { pico.Pico } {
+    let count: u64 = 0
+    while true {
+        count += 1
+        pico.Pico.print("Hello from Blood! Blink $count\n")
+        pico.Pico.led(true)
+        pico.Pico.wait_ms(200)
+        pico.Pico.led(false)
+        pico.Pico.wait_ms(800)
+    }
+}
+
+pub fn main() { provide { pico.Pico } { run() } }

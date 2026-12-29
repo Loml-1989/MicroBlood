@@ -1,0 +1,2 @@
+/// Writes the page.
+Package { name: "page", entry: "page.main" }

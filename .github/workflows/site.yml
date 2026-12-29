@@ -1,0 +1,32 @@
+name: Website
+# Puts site/public online. Turn it on once: Settings, Pages, Source: "GitHub Actions".
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.online.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Fill in this repository's address and add the trailer
+        env:
+          URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          sed -i "s#{{repo}}#$GITHUB_REPOSITORY#g; s#{{url}}#$URL#g" site/public/index.html
+          cp trailer/microblood-trailer-2.mp4 site/public/trailer.mp4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/public
+      - uses: actions/deploy-pages@v4
+        id: online

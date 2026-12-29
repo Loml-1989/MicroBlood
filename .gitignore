@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+build/
+.venv/
+
+# Your own programs. To share one, copy it to examples/
+/programs/
+
+# Kept on this computer only
+/downloads/
+/trailer/microblood-trailer.mp4
+/*backup*/

@@ -1,0 +1,11 @@
+; Sends colours to a WS2812 (NeoPixel) light. Each bit takes 10 cycles at 8 MHz.
+.program ws2812
+.side_set 1
+.wrap_target
+bit_start:
+    out x, 1            side 0 [3]
+    jmp !x bit_low      side 1 [2]
+    jmp bit_start       side 1 [2]
+bit_low:
+    nop                 side 0 [2]
+.wrap

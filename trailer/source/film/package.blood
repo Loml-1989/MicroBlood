@@ -1,0 +1,6 @@
+/// The MicroBlood trailer. Every pixel and every sound is made by this program.
+Package {
+    name: "film"
+    entry: "film.main"
+    deps: [Dep { name: "text.font" }, Dep { name: "audio", source: .Blood, caps: [.Fs] }, Dep { name: "audio.sfx", source: .Blood, caps: [.Fs] }]
+}

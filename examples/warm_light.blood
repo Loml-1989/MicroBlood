@@ -1,0 +1,36 @@
+/// The light blinks slowly, and faster the warmer the chip gets. On a XIAO RP2040 it is the
+/// NeoPixel, which also goes from dark to bright red. Put your finger on the chip and watch.
+namespace app
+
+/// How many degrees above the start it takes to reach full speed.
+const SPAN: f64 = 3.0
+
+/// A number with two decimals, such as 26.86.
+fn two(x: f64) -> str {
+    let n = (x * 100.0 + 0.5).to_i64()
+    let rest = n % 100
+    if rest < 10 { "${n / 100}.0$rest" } else { "${n / 100}.$rest" }
+}
+
+fn run() needs { pico.Pico } {
+    // Measure how warm it is at the start.
+    let total = 0.0f64
+    for _i in 0..20 { total += pico.Pico.temperature() }
+    let base = total / 20.0
+
+    let on = false
+    while true {
+        let now = pico.Pico.temperature()
+        let up = now - base
+        let warmer = if up < 0.0 { 0.0 } else if up > SPAN { SPAN } else { up }
+        let left = 1.0 - warmer / SPAN
+        let wait = 40.0 + 760.0 * left * left
+        pico.Pico.print("Base: ${two(base)} C | Now: ${two(now)} C | +${two(warmer)} C | Delay: ${wait.to_i64()} ms\n")
+        on = !on
+        if on { pico.Pico.color(255 - (200.0 * left).to_u32(), 0, 0) }
+        else { pico.Pico.color(0, 0, 0) }
+        pico.Pico.wait_ms(wait.to_u32())
+    }
+}
+
+pub fn main() { provide { pico.Pico } { run() } }

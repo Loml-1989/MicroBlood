@@ -1,0 +1,150 @@
+/// The score and the sound effects, timed to the picture.
+namespace film
+
+fn span(s: f64) -> u64 { audio.ms_to_ns(s * 1000.0) }
+/// The clock of the cut starts at 2 s, so everything sounds 2 s earlier. Bar 1 starts at 2 s.
+fn at(s: f64) -> u64 { span(s - 2.0) }
+
+/// Lub-dub: two low thumps, 0.2 s apart.
+fn beat(mut sc: audio.Score, s: f64, vel: f32) {
+    sc.boom(audio.BoomSpec { at_ns: at(s), midi: 31.0, vel, decay_ms: 210.0, punch: 0.45, grit: 0.12, room: 0.30 })
+    sc.boom(audio.BoomSpec { at_ns: at(s + 0.2), midi: 27.0, vel: vel * 0.72, decay_ms: 190.0, punch: 0.30, grit: 0.10, room: 0.30 })
+}
+
+fn slam(mut sc: audio.Score, s: f64, vel: f32) {
+    sc.boom(audio.BoomSpec { at_ns: at(s), midi: 26.0, vel, decay_ms: 900.0, punch: 0.95, grit: 0.60, room: 0.62 })
+}
+
+fn groove() -> audio.Buffer {
+    let sc = audio.Score.new(audio.Groove.straight(120.0), audio.Key.d_minor(), span(36.0))
+    sc.space(1.4, 10.0, 0.6, 0.8)
+    let sub = audio.Rack.warm_analog_sub()
+    let glass = audio.Rack.glass_fm_pluck()
+    let kit = audio.Rack.braun_kit().punch(0.85).tight(0.7)
+    sc.drums(kit, .Clap, 5, 5, "............x.x.", "............7.9.")
+
+    // 12-22: the groove. The kick keeps the shape of the heartbeat.
+    sc.drums(kit, .Kick, 6, 8, "X..x....X..x....", "9..6....9..6....")
+    sc.drums(kit, .Kick, 10, 13, "X..x....X..x..x.", "9..6....9..6..5.")
+    sc.drums(kit, .Clap, 6, 8, "....x.......x...", "....6.......7...")
+    sc.drums(kit, .Clap, 10, 13, "....x.......x...", "....7.......8...")
+    sc.drums(kit, .ClosedHat, 6, 8, "..x...x...x...x.", "..4...5...4...5.")
+    sc.drums(kit, .ClosedHat, 10, 13, "x.xxx.xxx.xxx.xx", "4.354.354.354.35")
+    sc.drums(kit, .OpenHat, 11, 13, "......x.......x.", "......4.......5.")
+    sc.bass(sub, 6, 6, "1..1....1..1..3.", "8..6....8..6..6.", 1, 20.0)
+    sc.bass(sub, 7, 7, "6..6....6..6..5.", "8..6....8..6..6.", 0, 20.0)
+    sc.bass(sub, 8, 8, "4..4....4..4..5.", "8..6....8..6..6.", 1, 20.0)
+    sc.bass(sub, 10, 10, "1..1....3..3..5.", "8..6....8..6..7.", 1, 20.0)
+    sc.pluck(glass, 6, 6, "1...5...8...5...", "4...4...5...4...", 4)
+    sc.pluck(glass, 7, 7, "3...6...8...6...", "4...4...5...4...", 4)
+    sc.pluck(glass, 8, 8, "4...8...4...8...", "4...4...5...4...", 4)
+    sc.pluck(glass, 10, 10, "1.5.8.5.3.7.9.7.", "5.4.6.4.5.4.7.5.", 4)
+
+    // 22-28: full flow.
+    sc.bass(sub, 11, 11, "1..1..1.1..1..3.", "9..7..6.9..7..7.", 1, 20.0)
+    sc.bass(sub, 12, 12, "6..6..6.6..6..5.", "9..7..6.9..7..7.", 0, 20.0)
+    sc.bass(sub, 13, 13, "4..4..4.5..5..5.", "9..7..6.9..7..8.", 1, 20.0)
+    sc.pluck(glass, 11, 11, "158158158158158.", "6456456456456455", 4)
+    sc.pluck(glass, 12, 12, "368368368368368.", "6456456456456455", 4)
+    sc.pluck(glass, 13, 13, "148148145259259.", "6456456456567675", 4)
+    sc.bounce(audio.KitBank.empty())
+}
+
+fn stage() -> audio.Buffer {
+    let sc = audio.Score.new(audio.Groove.straight(120.0), audio.Key.d_minor(), span(36.0))
+    sc.space(3.2, 16.0, 0.62, 1.2)
+    sc.mono_below(130.0)
+    let glass = audio.Rack.glass_fm_pluck()
+
+    // 2-6: a heart in a dark room.
+    for i in 2u32..4 { beat(mut sc, i.to_f64(), 0.80 + 0.06 * i.to_f32()) }
+    sc.glass(audio.GlassSpec { rack: glass, at_ns: at(2.4), midi: 62.0, vel: 0.20, attack_ms: 500.0, decay_mul: 5.0, detune_cents: 6.0 })
+    sc.glass(audio.GlassSpec { rack: glass, at_ns: at(3.1), midi: 69.0, vel: 0.22, pan: 0.3, attack_ms: 300.0, decay_mul: 5.0, detune_cents: 7.0 })
+    sc.glass(audio.GlassSpec { rack: glass, at_ns: at(3.1), midi: 65.0, vel: 0.20, pan: -0.3, attack_ms: 300.0, decay_mul: 5.0, detune_cents: -7.0 })
+    sc.swell(audio.SwellCue { end_ns: at(6.0), len_ns: span(1.5), midi: 50.0, gain_db: -5.0, bright: 0.6, breath: 0.6, t60_s: 3.0 })
+
+    // 6-10: the drop lands, and the blood runs out along the lines.
+    slam(mut sc, 6.0, 1.05)
+    sc.braam(audio.BraamSpec { at_ns: at(6.0), dur_ns: span(1.7), midi: 26.0, vel: 0.34, swell_ms: 260.0, grit: 0.55, dissonant_st: 0.0, room: 0.6 })
+    sc.pluck(glass, 3, 3, "1.3.5.8.5.8.9.8.", "3.3.4.4.5.5.6.6.", 4)
+    sc.pluck(glass, 4, 4, "1.5.8.9.1.5.8.9.", "6.5.6.5.7.6.8.7.", 4)
+    beat(mut sc, 8.0, 0.95)
+    beat(mut sc, 9.0, 0.95)
+    sc.swell(audio.SwellCue { end_ns: at(10.0), len_ns: span(1.0), midi: 50.0, gain_db: -6.0, bright: 0.7, breath: 0.7, t60_s: 2.5 })
+
+    // 10-12: MICRO. BLOOD.
+    slam(mut sc, 10.0, 1.0)
+    slam(mut sc, 10.5, 1.0)
+    sc.braam(audio.BraamSpec { at_ns: at(10.5), dur_ns: span(1.2), midi: 26.0, vel: 0.34, swell_ms: 160.0, grit: 0.6, dissonant_st: 0.0, room: 0.5 })
+
+    // Bar 10, 18-20: the typo. Everything stops but the heart.
+    beat(mut sc, 18.0, 0.9)
+    beat(mut sc, 19.0, 0.9)
+    sc.swell(audio.SwellCue { end_ns: at(22.0), len_ns: span(1.0), midi: 50.0, gain_db: -7.0, bright: 0.7, breath: 0.8, t60_s: 2.0 })
+
+    // 22-28: full flow.
+    slam(mut sc, 22.0, 0.75)
+    sc.swell(audio.SwellCue { end_ns: at(28.0), len_ns: span(1.6), midi: 50.0, gain_db: -9.0, bright: 0.8, breath: 0.6, t60_s: 3.0 })
+
+    // 28-32: six breaths. The drums rest; each colour swells up on its own chord.
+    let low: [f32; 6] = [50.0, 46.0, 53.0, 48.0, 50.0, 45.0]
+    let high: [f32; 6] = [69.0, 70.0, 72.0, 76.0, 77.0, 73.0]
+    for i in 0..low.len() {
+        let s = 28.0 + i.to_f64() / 1.5
+        beat(mut sc, s, 0.55 + 0.04 * i.to_f32())
+        sc.glass(audio.GlassSpec { rack: glass, at_ns: at(s), midi: low[i] + 12.0, vel: 0.30, pan: -0.25, attack_ms: 280.0, decay_mul: 3.0, detune_cents: 6.0 })
+        sc.glass(audio.GlassSpec { rack: glass, at_ns: at(s), midi: high[i], vel: 0.30, pan: 0.25, attack_ms: 310.0, decay_mul: 3.0, detune_cents: -6.0 })
+    }
+    sc.swell(audio.SwellCue { end_ns: at(32.0), len_ns: span(1.6), midi: 50.0, gain_db: -5.0, bright: 0.8, breath: 0.6, t60_s: 3.0 })
+
+    // 32-38: the name again, then back to the heart.
+    sc.boom(audio.BoomSpec { at_ns: at(32.0), midi: 26.0, vel: 0.50, decay_ms: 800.0, punch: 0.45, grit: 0.12, room: 0.62 })
+    sc.braam(audio.BraamSpec { at_ns: at(32.0), dur_ns: span(2.4), midi: 26.0, vel: 0.15, swell_ms: 300.0, grit: 0.20, dissonant_st: 0.0, room: 0.64 })
+    let chord: [f32; 4] = [62.0, 69.0, 74.0, 77.0]
+    for i in 0..chord.len() {
+        sc.glass(audio.GlassSpec { rack: glass, at_ns: at(32.0 + 0.06 * i.to_f64()), midi: chord[i], vel: 0.34, pan: -0.45 + 0.3 * i.to_f32(), decay_mul: 4.0, detune_cents: 5.0 })
+    }
+    beat(mut sc, 33.0, 0.85)
+    beat(mut sc, 34.0, 0.85)
+    beat(mut sc, 35.0, 0.85)
+    beat(mut sc, 36.0, 0.80)
+    beat(mut sc, 37.0, 0.75)
+    sc.glass(audio.GlassSpec { rack: glass, at_ns: at(35.1), midi: 74.0, vel: 0.30, attack_ms: 80.0, decay_mul: 5.0, detune_cents: 6.0 })
+    sc.bounce(audio.KitBank.empty())
+}
+
+/// Key clicks for a run of typing.
+fn keys(mut tr: audio.sfx.Track, start: f64, gap: f64, n: u32) {
+    for i in 0..n { tr.key_tick(at(start + gap * i.to_f64()), -0.35 + 0.04 * (i % 5).to_f32(), 0.95) }
+}
+
+pub fn soundtrack() -> Vec<u8> fails { audio.Error } {
+    let tr = audio.sfx.Track.new(span(36.0), audio.SR)
+    tr.mix_buffer(stage(), 0, -3.0)
+    tr.mix_buffer(groove(), 0, 0.0)
+    // The fall, the flood and the drain.
+    tr.sweep(at(4.5), 1480.0, 300.0, 2600.0, 1.2, 0.5, 0.0, 0.16)
+    tr.sweep(at(9.3), 700.0, 260.0, 1500.0, 0.9, -0.5, 0.5, 0.22)
+    tr.sweep(at(11.62), 420.0, 1700.0, 240.0, 0.9, 0.4, -0.4, 0.20)
+    // Typing: the colour, the pace, the typo, the fix.
+    keys(mut tr, 12.80, 0.16, 5)
+    keys(mut tr, 16.08, 0.12, 3)
+    keys(mut tr, 18.4, 0.055, 1)
+    keys(mut tr, 20.32, 0.055, 1)
+    keys(mut tr, 22.75, 0.03, 18)
+    // Each save, its pulse down the cable, and the light coming on.
+    for s in [14.0f64, 16.5, 21.0, 23.5] {
+        tr.stamp_thunk(at(s), -0.3, 0.75)
+        tr.glide_tone(at(s + 0.02), 280.0, 220.0, 880.0, -0.4, 0.5, 0.14)
+        tr.chime(at(s + 0.3), 1174.66, 420.0, 0.25, 0.4, 0.20)
+        tr.chime(at(s + 0.37), 1760.0, 520.0, 0.20, 0.5, 0.14)
+    }
+    // The error.
+    tr.stamp_thunk(at(19.0), -0.3, 0.75)
+    tr.tap(at(19.25), 196.0, 0.8, 130.0, 0.2, -0.2, 0.5)
+    tr.tap(at(19.38), 146.8, 0.8, 200.0, 0.2, -0.2, 0.5)
+    // Cuts in the fast part, and the command at the end.
+    for s in [25.0f64, 26.0, 27.0] { tr.stamp_thunk(at(s), 0.0, 0.5) }
+    keys(mut tr, 33.0, 0.0625, 10)
+    audio.encode_wav_i16(tr.master_clean(-14.5, -1.5))?
+}

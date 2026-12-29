@@ -1,0 +1,36 @@
+/// Everything your program can do with the Pico. You don't need to change this file.
+namespace app.pico
+
+/// The first group needs nothing but the board. Pins are GP numbers: 0 to 22 and 26 to 28 on a
+/// Pico; 0 to 4, 6, 7 and 26 to 29 on a XIAO RP2040.
+pub extern service Pico {
+    /// Shows text on your computer. End it with `\n`.
+    fn print(text: [u8]) = "pico_print"
+    /// The light on the board. On a XIAO RP2040 this is the NeoPixel, in red.
+    fn led(on: bool) = "pico_led"
+    /// The same light at 0 to 100 percent. On a Pico W it's only on or off.
+    fn glow(percent: u32) = "pico_glow"
+    /// The NeoPixel on a XIAO RP2040, each part 0 to 255. A Pico shows it as brightness.
+    fn color(red: u32, green: u32, blue: u32) = "pico_color"
+    /// True while the BOOTSEL button (B on a XIAO) is pressed.
+    fn boot_button() -> bool = "pico_boot_button"
+    /// The chip's own temperature in °C, usually a bit warmer than the room.
+    fn temperature() -> f64 = "pico_temperature"
+    fn wait_ms(ms: u32) = "pico_wait_ms"
+    /// Milliseconds since the board got power.
+    fn millis() -> u64 = "pico_millis"
+    fn random() -> u32 = "pico_random"
+
+    /// Turns a pin on (3.3 V) or off.
+    fn set(pin: u32, on: bool) = "pico_set"
+    /// True if the pin gets 3.3 V.
+    fn read(pin: u32) -> bool = "pico_read"
+    /// True while a button between the pin and GND is pressed.
+    fn button(pin: u32) -> bool = "pico_button"
+    /// The voltage on pin 26, 27 or 28 (and 29 on a XIAO), from 0 (0 V) to 4095 (3.3 V).
+    fn analog(pin: u32) -> u32 = "pico_analog"
+    /// Dims an LED or slows a motor driver: 0 to 100 percent.
+    fn pwm(pin: u32, percent: u32) = "pico_pwm"
+    /// Plays a note on a passive buzzer. 0 is silence.
+    fn tone(pin: u32, hz: u32) = "pico_tone"
+}
